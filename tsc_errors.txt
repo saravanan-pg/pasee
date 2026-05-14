@@ -1,0 +1,70 @@
+src/admin/components/AddRestaurantModal.tsx(2,63): error TS6133: 'Landmark' is declared but its value is never read.
+src/admin/pages/AdminDashboard.tsx(134,47): error TS6133: 'entry' is declared but its value is never read.
+src/admin/pages/CustomersPage.tsx(4,28): error TS6133: 'Mail' is declared but its value is never read.
+src/admin/pages/CustomersPage.tsx(4,34): error TS6133: 'Phone' is declared but its value is never read.
+src/admin/pages/CustomersPage.tsx(67,21): error TS2322: Type '({ header: string; accessor: (item: any) => Element; } | { header: string; accessor: string; })[]' is not assignable to type 'Column<{ id: string; name: string; phone: string; email: string; totalOrders: number; lastOrder: string; favoriteRestaurant: string; status: string; }>[]'.
+  Type '{ header: string; accessor: (item: any) => Element; } | { header: string; accessor: string; }' is not assignable to type 'Column<{ id: string; name: string; phone: string; email: string; totalOrders: number; lastOrder: string; favoriteRestaurant: string; status: string; }>'.
+    Type '{ header: string; accessor: string; }' is not assignable to type 'Column<{ id: string; name: string; phone: string; email: string; totalOrders: number; lastOrder: string; favoriteRestaurant: string; status: string; }>'.
+      Types of property 'accessor' are incompatible.
+        Type 'string' is not assignable to type '"id" | "name" | "status" | "phone" | "email" | "totalOrders" | "lastOrder" | "favoriteRestaurant" | ((item: { id: string; name: string; phone: string; email: string; totalOrders: number; lastOrder: string; favoriteRestaurant: string; status: string; }) => ReactNode)'.
+src/admin/pages/DeliveryPartnersPage.tsx(3,16): error TS6133: 'Search' is declared but its value is never read.
+src/admin/pages/DeliveryPartnersPage.tsx(3,24): error TS6133: 'Filter' is declared but its value is never read.
+src/admin/pages/DeliveryPartnersPage.tsx(3,32): error TS6133: 'Bike' is declared but its value is never read.
+src/admin/pages/DeliveryPartnersPage.tsx(3,38): error TS6133: 'Phone' is declared but its value is never read.
+src/admin/pages/DeliveryPartnersPage.tsx(3,45): error TS6133: 'Mail' is declared but its value is never read.
+src/admin/pages/DeliveryPartnersPage.tsx(3,51): error TS6133: 'Star' is declared but its value is never read.
+src/admin/pages/DeliveryPartnersPage.tsx(60,74): error TS7006: Parameter 'r' implicitly has an 'any' type.
+src/admin/pages/EarningsPage.tsx(72,21): error TS2322: Type '({ header: string; accessor: string; } | { header: string; accessor: (item: any) => string; } | { header: string; accessor: (item: any) => Element; })[]' is not assignable to type 'Column<{ id: string; date: string; restaurant: string; amount: number; commission: number; status: string; }>[]'.
+  Type '{ header: string; accessor: string; } | { header: string; accessor: (item: any) => string; } | { header: string; accessor: (item: any) => Element; }' is not assignable to type 'Column<{ id: string; date: string; restaurant: string; amount: number; commission: number; status: string; }>'.
+    Type '{ header: string; accessor: string; }' is not assignable to type 'Column<{ id: string; date: string; restaurant: string; amount: number; commission: number; status: string; }>'.
+      Types of property 'accessor' are incompatible.
+        Type 'string' is not assignable to type '"id" | "status" | "date" | "amount" | "commission" | "restaurant" | ((item: { id: string; date: string; restaurant: string; amount: number; commission: number; status: string; }) => ReactNode)'.
+src/admin/pages/OrdersPage.tsx(16,19): error TS2322: Type '({ header: string; accessor: string; } | { header: string; accessor: (item: any) => string; })[]' is not assignable to type 'Column<{ id: string; restaurantName: string; customerName: string; deliveryPartner: string; amount: number; paymentType: string; orderStatus: string; deliveryStatus: string; dateTime: string; restaurantId: string; riderId: string; } | { ...; }>[]'.
+  Type '{ header: string; accessor: string; } | { header: string; accessor: (item: any) => string; }' is not assignable to type 'Column<{ id: string; restaurantName: string; customerName: string; deliveryPartner: string; amount: number; paymentType: string; orderStatus: string; deliveryStatus: string; dateTime: string; restaurantId: string; riderId: string; } | { ...; }>'.
+    Type '{ header: string; accessor: string; }' is not assignable to type 'Column<{ id: string; restaurantName: string; customerName: string; deliveryPartner: string; amount: number; paymentType: string; orderStatus: string; deliveryStatus: string; dateTime: string; restaurantId: string; riderId: string; } | { ...; }>'.
+      Types of property 'accessor' are incompatible.
+        Type 'string' is not assignable to type '"id" | "customerName" | "amount" | "restaurantName" | "orderStatus" | "deliveryPartner" | "paymentType" | "deliveryStatus" | "dateTime" | "restaurantId" | "riderId" | ((item: { ...; } | { ...; }) => ReactNode)'.
+src/admin/pages/ReportsPage.tsx(2,10): error TS6133: 'BarChart' is declared but its value is never read.
+src/admin/pages/ReportsPage.tsx(2,20): error TS6133: 'Bar' is declared but its value is never read.
+src/admin/pages/ReportsPage.tsx(3,20): error TS6133: 'Filter' is declared but its value is never read.
+src/admin/pages/ReportsPage.tsx(4,23): error TS6133: 'restaurantPerformance' is declared but its value is never read.
+src/admin/pages/ReportsPage.tsx(55,33): error TS6133: 'entry' is declared but its value is never read.
+src/admin/pages/RestaurantsPage.tsx(2,16): error TS6133: 'Search' is declared but its value is never read.
+src/admin/pages/RestaurantsPage.tsx(2,24): error TS6133: 'Filter' is declared but its value is never read.
+src/admin/pages/RestaurantsPage.tsx(2,32): error TS6133: 'Star' is declared but its value is never read.
+src/admin/pages/RestaurantsPage.tsx(2,38): error TS6133: 'CheckCircle2' is declared but its value is never read.
+src/admin/pages/RestaurantsPage.tsx(2,52): error TS6133: 'AlertCircle' is declared but its value is never read.
+src/admin/pages/RestaurantsPage.tsx(2,65): error TS6133: 'XCircle' is declared but its value is never read.
+src/admin/pages/SupportPage.tsx(2,10): error TS6133: 'LifeBuoy' is declared but its value is never read.
+src/admin/pages/SupportPage.tsx(2,50): error TS6133: 'CheckCircle2' is declared but its value is never read.
+src/admin/pages/SupportPage.tsx(75,21): error TS2322: Type '({ header: string; accessor: string; } | { header: string; accessor: (item: any) => Element; })[]' is not assignable to type 'Column<{ id: string; date: string; user: string; type: string; priority: string; status: string; }>[]'.
+  Type '{ header: string; accessor: string; } | { header: string; accessor: (item: any) => Element; }' is not assignable to type 'Column<{ id: string; date: string; user: string; type: string; priority: string; status: string; }>'.
+    Type '{ header: string; accessor: string; }' is not assignable to type 'Column<{ id: string; date: string; user: string; type: string; priority: string; status: string; }>'.
+      Types of property 'accessor' are incompatible.
+        Type 'string' is not assignable to type '"user" | "id" | "type" | "status" | "date" | "priority" | ((item: { id: string; date: string; user: string; type: string; priority: string; status: string; }) => ReactNode)'.
+src/components/onboarding/QuizSection.tsx(2,10): error TS6133: 'HelpCircle' is declared but its value is never read.
+src/components/onboarding/RiderRegistrationForm.tsx(244,62): error TS6133: 'fieldName' is declared but its value is never read.
+src/components/onboarding/TrainingSection.tsx(2,56): error TS6133: 'Info' is declared but its value is never read.
+src/components/Sidebar.tsx(15,3): error TS6133: 'ExternalLink' is declared but its value is never read.
+src/components/Sidebar.tsx(16,3): error TS6133: 'ShieldCheck' is declared but its value is never read.
+src/components/TopNavbar.tsx(1,8): error TS6133: 'React' is declared but its value is never read.
+src/context/HotelContext.tsx(213,16): error TS2339: Property 'stock' does not exist on type 'FoodItem'.
+src/context/HotelContext.tsx(220,23): error TS2339: Property 'stock' does not exist on type 'FoodItem'.
+src/context/HotelContext.tsx(224,55): error TS2339: Property 'stock' does not exist on type 'FoodItem'.
+src/main.tsx(1,1): error TS6133: 'React' is declared but its value is never read.
+src/pages/Dining.tsx(374,13): error TS6133: 'result' is declared but its value is never read.
+src/pages/Employees.tsx(52,7): error TS6133: 'TEMPORARY_ACCESS_MOCK' is declared but its value is never read.
+src/pages/Inventory.tsx(59,75): error TS2367: This comparison appears to be unintentional because the types '"in" | "low" | "out"' and '"expired"' have no overlap.
+src/pages/Inventory.tsx(119,21): error TS2345: Argument of type '{ type: "success"; title: string; message: string; }' is not assignable to parameter of type 'Omit<AppNotification, "id" | "timestamp">'.
+  Property 'read' is missing in type '{ type: "success"; title: string; message: string; }' but required in type 'Omit<AppNotification, "id" | "timestamp">'.
+src/pages/Inventory.tsx(174,21): error TS2345: Argument of type '{ type: "success"; title: string; message: string; }' is not assignable to parameter of type 'Omit<AppNotification, "id" | "timestamp">'.
+  Property 'read' is missing in type '{ type: "success"; title: string; message: string; }' but required in type 'Omit<AppNotification, "id" | "timestamp">'.
+src/pages/Items.tsx(15,62): error TS6133: 'toggleItemAvailability' is declared but its value is never read.
+src/pages/Items.tsx(70,15): error TS2345: Argument of type '{ id: string; status: "active"; inventoryEnabled: true; name: string; category: string; price: number; minStock: number; description: string; image: string; modifiers: never[]; isAvailable: boolean; }' is not assignable to parameter of type 'FoodItem'.
+  Type '{ id: string; status: "active"; inventoryEnabled: true; name: string; category: string; price: number; minStock: number; description: string; image: string; modifiers: never[]; isAvailable: boolean; }' is missing the following properties from type 'FoodItem': cost, liveInventory, inventoryStoring
+src/pages/LandingPage.tsx(11,1): error TS6133: 'ShieldCheck' is declared but its value is never read.
+src/pages/LandingPage.tsx(14,9): error TS6133: 'user' is declared but its value is never read.
+src/pages/RiderOnboardingPage.tsx(5,3): error TS6133: 'Circle' is declared but its value is never read.
+src/pages/RiderOnboardingPage.tsx(6,3): error TS6133: 'ChevronRight' is declared but its value is never read.
+src/pages/RiderOnboardingPage.tsx(8,3): error TS6133: 'Bike' is declared but its value is never read.
+src/pages/Settings.tsx(19,10): error TS6133: 'isUploading' is declared but its value is never read.

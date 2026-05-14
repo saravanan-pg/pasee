@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 120">
+  <defs>
+    <style>
+      .logo-text { font-family: 'Brush Script MT', 'Segoe Script', 'Dancing Script', cursive; font-size: 82px; font-weight: bold; }
+    </style>
+  </defs>
+  <text x="10" y="90" class="logo-text" fill="#ffffff">Pasee</text>
+  <!-- Shopping cart -->
+  <g transform="translate(265, 20) scale(0.85)" fill="#ffffff">
+    <!-- Cart body -->
+    <path d="M10 25 L18 25 L22 60 L60 60 L65 30 L25 30 L25 25" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Wheels -->
+    <circle cx="30" cy="70" r="5" fill="#fff"/>
+    <circle cx="55" cy="70" r="5" fill="#fff"/>
+    <!-- Leaf -->
+    <path d="M55 15 Q65 0 75 10 Q65 20 55 15 Z" fill="#fff"/>
+    <path d="M55 15 Q65 10 70 5" stroke="#fff" stroke-width="1.5" fill="none"/>
+  </g>
+</svg>
