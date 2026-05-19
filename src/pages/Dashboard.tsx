@@ -186,8 +186,8 @@ export default function Dashboard() {
               <div key={item.name} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">
                 <div className="flex items-center gap-3">
                   <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${i === 0 ? 'bg-amber-100 text-amber-700' :
-                      i === 1 ? 'bg-gray-100 text-gray-600' :
-                        i === 2 ? 'bg-orange-100 text-orange-700' : 'bg-gray-50 text-gray-500'
+                    i === 1 ? 'bg-gray-100 text-gray-600' :
+                      i === 2 ? 'bg-orange-100 text-orange-700' : 'bg-gray-50 text-gray-500'
                     }`}>
                     {i + 1}
                   </span>
@@ -231,8 +231,8 @@ export default function Dashboard() {
                     <p className="text-xs text-gray-500">{b.date} at {b.time} · {b.partySize} guests</p>
                   </div>
                   <span className={`badge ${b.status === 'confirmed' ? 'badge-success' :
-                      b.status === 'pending' ? 'badge-warning' :
-                        b.status === 'cancelled' ? 'badge-danger' : 'badge-info'
+                    b.status === 'pending' ? 'badge-warning' :
+                      b.status === 'cancelled' ? 'badge-danger' : 'badge-info'
                     }`}>
                     {b.status}
                   </span>
@@ -293,3 +293,4 @@ export default function Dashboard() {
     </div>
   );
 }
+
