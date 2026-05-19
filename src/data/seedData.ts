@@ -22,8 +22,9 @@ export interface FoodItem {
 
   isAvailable?: boolean;
   expiryDate?: string; // ISO format
-  cgst?: number;
-  sgst?: number;
+  cgst?: number;   // kept for legacy compat — prefer gst field
+  sgst?: number;   // kept for legacy compat — prefer gst field
+  gst?: number;    // total GST % (CGST = gst/2, SGST = gst/2)
   taxLinking?: 'item' | 'order';
   discount?: ItemDiscount;
 }
@@ -86,6 +87,7 @@ export interface TableInfo {
 
 export interface Order {
   id: string;
+  tokenNumber?: string;   // e.g. "001" — daily-reset 3-digit token
   items: OrderItem[];
   tableId?: string;
   customerId?: string;
@@ -242,6 +244,8 @@ export interface ManagedPrinter {
   model: string;
   interface: 'Bluetooth' | 'Ethernet' | 'WiFi' | 'USB';
   pageSize: '58MM' | '80MM';
+  autoPrint?: boolean;
+  defaultPrinter?: boolean;
 }
 
 export interface Settings {
@@ -554,8 +558,8 @@ export const seedSettings: Settings = {
   taxRate: 10,
   serviceTax: 5,
   taxes: [
-    { id: 'tax-1', label: 'CGST', rate: 9 },
-    { id: 'tax-2', label: 'SGST', rate: 9 },
+    { id: 'tax-1', label: 'CGST', rate: 2.5 },
+    { id: 'tax-2', label: 'SGST', rate: 2.5 },
   ],
   loyaltyPointsRate: 1,
   loyaltyRedemptionRate: 0.8,

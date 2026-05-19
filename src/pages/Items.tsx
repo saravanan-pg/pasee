@@ -31,7 +31,7 @@ export default function Items() {
   const [showDiscModal, setShowDiscModal] = useState(false);
   const [editingDisc, setEditingDisc] = useState<string | null>(null);
 
-  const [itemForm, setItemForm] = useState({ name: '', category: 'Breakfast', price: '', minStock: '5', description: '', image: '🍽️', cgst: '2.5', sgst: '2.5', taxLinking: 'item' as 'item' | 'order', discountEnabled: false, discountType: 'percentage' as 'percentage' | 'fixed', discountValue: '', discountLabel: '' });
+  const [itemForm, setItemForm] = useState({ name: '', category: 'Breakfast', price: '', minStock: '5', description: '', image: '🍽️', gst: '5', taxLinking: 'item' as 'item' | 'order', discountEnabled: false, discountType: 'percentage' as 'percentage' | 'fixed', discountValue: '', discountLabel: '' });
   const [catForm, setCatForm] = useState({ name: '', icon: '📦', color: '#10b981' });
   const [modForm, setModForm] = useState({ name: '', group: 'Add-ons', price: '' });
   const [discForm, setDiscForm] = useState({ name: '', type: 'percentage' as 'percentage' | 'flat' | 'combo' | 'seasonal' | 'custom', value: '', minOrder: '', description: '', validFrom: '', validTo: '' });
@@ -47,13 +47,14 @@ export default function Items() {
     return matchesSearch && matchesCat;
   });
 
-  const resetItemForm = () => setItemForm({ name: '', category: 'Breakfast', price: '', minStock: '5', description: '', image: '🍽️', cgst: '2.5', sgst: '2.5', taxLinking: 'item', discountEnabled: false, discountType: 'percentage', discountValue: '', discountLabel: '' });
+  const resetItemForm = () => setItemForm({ name: '', category: 'Breakfast', price: '', minStock: '5', description: '', image: '🍽️', gst: '5', taxLinking: 'item', discountEnabled: false, discountType: 'percentage', discountValue: '', discountLabel: '' });
 
   const handleToggleInventory = (id: string) => {
     toggleInventoryEnabled(id);
   };
 
   const handleSaveItem = () => {
+    const gstTotal = parseFloat(itemForm.gst) || 0;
     const data = {
       name: itemForm.name,
       category: itemForm.category,
@@ -63,9 +64,10 @@ export default function Items() {
       image: itemForm.image,
       modifiers: [],
       isAvailable: true,
-      cgst: parseFloat(itemForm.cgst) || 0,
-      sgst: parseFloat(itemForm.sgst) || 0,
-      taxLinking: itemForm.taxLinking,
+      gst: gstTotal,
+      cgst: Math.round((gstTotal / 2) * 100) / 100,
+      sgst: Math.round((gstTotal / 2) * 100) / 100,
+      taxLinking: 'item' as const,   // always item-level; order tax removed
       discount: {
         enabled: itemForm.discountEnabled,
         type: itemForm.discountType,
@@ -93,8 +95,8 @@ export default function Items() {
       minStock: item.minStock.toString(),
       description: item.description,
       image: item.image,
-      cgst: item.cgst?.toString() || '2.5',
-      sgst: item.sgst?.toString() || '2.5',
+      // Prefer gst field; fall back to cgst+sgst for legacy items
+      gst: (item.gst ?? ((item.cgst ?? 0) + (item.sgst ?? 0))).toString(),
       taxLinking: item.taxLinking || 'item',
       discountEnabled: item.discount?.enabled || false,
       discountType: item.discount?.type || 'percentage',
@@ -563,43 +565,31 @@ export default function Items() {
                   <h4 className="text-sm font-semibold text-gray-800">Tax Configuration</h4>
                 </div>
                 
-                <div className="grid grid-cols-2 gap-4 mb-4">
+                <div className="grid grid-cols-1 gap-4 mb-4">
                   <div>
-                    <label className="text-xs font-medium text-gray-600 block mb-1">CGST (%)</label>
-                    <input type="number" step="0.1" min="0" max="100" className="input-field" value={itemForm.cgst} onChange={e => setItemForm(f => ({ ...f, cgst: e.target.value }))} placeholder="2.5" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-gray-600 block mb-1">SGST (%)</label>
-                    <input type="number" step="0.1" min="0" max="100" className="input-field" value={itemForm.sgst} onChange={e => setItemForm(f => ({ ...f, sgst: e.target.value }))} placeholder="2.5" />
-                  </div>
-                </div>
-
-                <div className="mb-3">
-                  <label className="text-xs font-medium text-gray-600 block mb-2">Apply Tax To:</label>
-                  <div className="flex bg-gray-100 p-1 rounded-lg">
-                    <button 
-                      type="button"
-                      onClick={() => setItemForm(f => ({...f, taxLinking: 'item'}))}
-                      className={`flex-1 text-xs font-medium py-1.5 rounded-md transition-colors ${itemForm.taxLinking === 'item' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
-                    >
-                      Item Tax
-                    </button>
-                    <button 
-                      type="button"
-                      onClick={() => setItemForm(f => ({...f, taxLinking: 'order'}))}
-                      className={`flex-1 text-xs font-medium py-1.5 rounded-md transition-colors ${itemForm.taxLinking === 'order' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
-                    >
-                      Order Tax
-                    </button>
+                    <label className="text-xs font-medium text-gray-600 block mb-1">GST (%)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      max="100"
+                      className="input-field"
+                      value={itemForm.gst}
+                      onChange={e => setItemForm(f => ({ ...f, gst: e.target.value }))}
+                      placeholder="5"
+                    />
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      System splits automatically — CGST: {(( parseFloat(itemForm.gst) || 0) / 2).toFixed(2)}% · SGST: {((parseFloat(itemForm.gst) || 0) / 2).toFixed(2)}%
+                    </p>
                   </div>
                 </div>
 
                 <div className="bg-gray-50 rounded-lg p-3 border border-gray-100 flex justify-between items-center text-xs">
                   <div className="text-gray-500 space-x-3">
-                    <span>CGST: {itemForm.cgst || '0'}%</span>
-                    <span>SGST: {itemForm.sgst || '0'}%</span>
+                    <span>CGST: {((parseFloat(itemForm.gst) || 0) / 2).toFixed(2)}%</span>
+                    <span>SGST: {((parseFloat(itemForm.gst) || 0) / 2).toFixed(2)}%</span>
                   </div>
-                  <span className="font-bold text-gray-700 text-sm">Total GST: {((parseFloat(itemForm.cgst) || 0) + (parseFloat(itemForm.sgst) || 0)).toFixed(1).replace(/\.0$/, '')}%</span>
+                  <span className="font-bold text-gray-700 text-sm">Total GST: {parseFloat(itemForm.gst || '0').toFixed(1).replace(/\.0$/, '')}%</span>
                 </div>
               </div>
 

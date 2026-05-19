@@ -3,7 +3,7 @@ import { useHotel } from '../context/HotelContext';
 import { formatCurrency } from '../utils/currencyUtils';
 import {
   Settings as CreditCard, Receipt, IndianRupee,
-  Zap, ToggleLeft, ToggleRight, Plus, X, Trash2, Save, Globe, Printer, Layout, Check, RefreshCw,
+  ToggleLeft, ToggleRight, Plus, X, Trash2, Save, Globe, Printer, Layout, Check, RefreshCw,
   Upload, Wifi, Bluetooth, Cable, Network
 } from 'lucide-react';
 import { ManagedPrinter } from '../data/seedData';
@@ -145,6 +145,36 @@ function PrinterCard({ printer, index, onUpdate, onDelete, onSave, onTest, isSav
           </div>
         </div>
 
+        {/* Printer Options */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-4 bg-gray-50 rounded-2xl px-4 py-3">
+            <div>
+              <p className="text-sm font-black text-gray-900">Auto Print</p>
+              <p className="text-xs text-gray-500">Print automatically when ready</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onUpdate(printer.id, { autoPrint: !printer.autoPrint })}
+              className={`inline-flex h-11 w-14 items-center justify-center rounded-full border-1 transition-colors ${printer.autoPrint ? 'border-emerald-400 bg-emerald-50 text-emerald-600' : 'border-gray-200 bg-white text-gray-300'}`}
+            >
+              {printer.autoPrint ? <ToggleRight size={30} /> : <ToggleLeft size={30} />}
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-4 bg-gray-50 rounded-2xl px-4 py-3">
+            <div>
+              <p className="text-sm font-black text-gray-900">Default Printer</p>
+              <p className="text-xs text-gray-500">Use this printer by default</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onUpdate(printer.id, { defaultPrinter: !printer.defaultPrinter })}
+              className={`inline-flex h-11 w-14 items-center justify-center rounded-full border-1 transition-colors ${printer.defaultPrinter ? 'border-emerald-400 bg-emerald-50 text-emerald-600' : 'border-gray-200 bg-white text-gray-300'}`}
+            >
+              {printer.defaultPrinter ? <ToggleRight size={30} /> : <ToggleLeft size={30} />}
+            </button>
+          </div>
+        </div>
+
         {/* Action Buttons */}
         <div className="flex gap-2 pt-1">
           <button
@@ -229,7 +259,7 @@ function PrinterSection({ title, subtitle, icon, accentColor, printers, onAdd, o
             <p className="text-xs text-gray-400 mt-1">Click <strong>+ Add Printer</strong> to set up a printer for this section.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {printers.map((printer, idx) => (
               <PrinterCard
                 key={printer.id}
@@ -280,7 +310,6 @@ export default function SettingsPage() {
     { key: 'billing' as const, label: 'Billing & subscription', icon: CreditCard },
     { key: 'payment' as const, label: 'Payment Types', icon: IndianRupee },
     { key: 'taxes' as const, label: 'Taxes', icon: Receipt },
-    { key: 'discounts' as const, label: 'Offers', icon: Zap },
     { key: 'receipt' as const, label: 'Receipt Header', icon: Layout },
   ];
 
@@ -380,7 +409,7 @@ export default function SettingsPage() {
             <div className="space-y-8 animate-fade-in">
               <div>
                 <h3 className="page-title text-xl">Printer Configuration</h3>
-                <p className="text-sm text-gray-500 mt-1">Manage thermal printers for bills and kitchen orders</p>
+                <p className="text-base text-gray-500 mt-1">Manage thermal printers for bills and kitchen orders</p>
               </div>
 
               {/* SECTION 1: Customer Bill Printers */}
@@ -391,7 +420,7 @@ export default function SettingsPage() {
                 accentColor="blue"
                 printers={settings.customerBillPrinters || []}
                 onAdd={() => {
-                  const newP: ManagedPrinter = { id: `cbp-${Date.now()}`, name: '', model: '', interface: 'USB', pageSize: '80MM' };
+                  const newP: ManagedPrinter = { id: `cbp-${Date.now()}`, name: '', model: '', interface: 'USB', pageSize: '80MM', autoPrint: false, defaultPrinter: false };
                   updateSettings({ customerBillPrinters: [...(settings.customerBillPrinters || []), newP] });
                 }}
                 onUpdate={(id, updates) => {
@@ -415,7 +444,7 @@ export default function SettingsPage() {
                 accentColor="orange"
                 printers={settings.kotPrinters || []}
                 onAdd={() => {
-                  const newP: ManagedPrinter = { id: `kot-${Date.now()}`, name: '', model: '', interface: 'Bluetooth', pageSize: '58MM' };
+                  const newP: ManagedPrinter = { id: `kot-${Date.now()}`, name: '', model: '', interface: 'Bluetooth', pageSize: '58MM', autoPrint: false, defaultPrinter: false };
                   updateSettings({ kotPrinters: [...(settings.kotPrinters || []), newP] });
                 }}
                 onUpdate={(id, updates) => {
@@ -430,37 +459,6 @@ export default function SettingsPage() {
                 savedIds={savedPrinters.kot}
                 testedIds={testedPrinters}
               />
-
-              {/* Global Behaviour */}
-              <div className="card">
-                <h4 className="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2">
-                  <Printer size={15} className="text-gray-400" /> Global Print Behaviour
-                </h4>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between py-3 px-4 bg-gray-50 rounded-xl">
-                    <div>
-                      <p className="text-sm font-bold text-gray-900">Auto-Print Receipts</p>
-                      <p className="text-xs text-gray-500">Print automatically after payment</p>
-                    </div>
-                    <button onClick={() => updateSettings({ printerSettings: { ...settings.printerSettings!, autoPrint: !settings.printerSettings?.autoPrint } })}>
-                      {settings.printerSettings?.autoPrint
-                        ? <ToggleRight size={32} className="text-primary-600" />
-                        : <ToggleLeft size={32} className="text-gray-300" />}
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between py-3 px-4 bg-gray-50 rounded-xl">
-                    <div>
-                      <p className="text-sm font-bold text-gray-900">Show Print Preview</p>
-                      <p className="text-xs text-gray-500">Confirm before sending to hardware</p>
-                    </div>
-                    <button onClick={() => updateSettings({ printerSettings: { ...settings.printerSettings!, preview: !settings.printerSettings?.preview } })}>
-                      {settings.printerSettings?.preview
-                        ? <ToggleRight size={32} className="text-primary-600" />
-                        : <ToggleLeft size={32} className="text-gray-300" />}
-                    </button>
-                  </div>
-                </div>
-              </div>
             </div>
           )}
 
@@ -554,114 +552,167 @@ export default function SettingsPage() {
 
 
           {/* Taxes */}
-          {activeTab === 'taxes' && (
-            <div className="card animate-fade-in">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="section-title mb-1">Tax Configuration</h3>
-                  <p className="text-sm text-gray-500">Manage itemized tax components for orders</p>
-                </div>
-                {!showAddTax && (
-                  <button onClick={() => setShowAddTax(true)} className="btn-primary text-xs py-2">
-                    <Plus size={14} /> Add Tax Component
-                  </button>
-                )}
-              </div>
+          {activeTab === 'taxes' && (() => {
+            const cgstEntry = settings.taxes.find(t => t.label === 'CGST') || { id: 'tax-1', label: 'CGST', rate: 2.5 };
+            const sgstEntry = settings.taxes.find(t => t.label === 'SGST') || { id: 'tax-2', label: 'SGST', rate: 2.5 };
+            const otherTaxes = settings.taxes.filter(t => t.label !== 'CGST' && t.label !== 'SGST');
+            const totalGst = cgstEntry.rate + sgstEntry.rate;
 
-              {showAddTax && (
-                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 mb-6 animate-slide-up">
-                  <h4 className="text-sm font-bold text-slate-900 mb-4">New Tax Component</h4>
-                  <div className="grid grid-cols-2 gap-4 mb-4">
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tax Label</label>
-                      <input 
-                        type="text" 
-                        placeholder="e.g., CGST" 
-                        className="input-field" 
-                        value={newTax.label}
-                        onChange={e => setNewTax({ ...newTax, label: e.target.value })}
-                      />
+            const saveTaxRate = (label: 'CGST' | 'SGST', rate: number) => {
+              const updated = settings.taxes.filter(t => t.label !== label);
+              const entry = label === 'CGST' ? cgstEntry : sgstEntry;
+              updateSettings({ taxes: [...updated, { ...entry, rate }] });
+            };
+
+            return (
+              <div className="card animate-fade-in space-y-6">
+                <div>
+                  <h3 className="section-title mb-1">GST Configuration</h3>
+                  <p className="text-sm text-gray-500">Set CGST and SGST rates — applied to each item's taxable amount after discounts</p>
+                </div>
+
+                {/* Main CGST / SGST Editor */}
+                <div className="bg-gradient-to-br from-slate-50 to-blue-50 border border-blue-100 rounded-2xl p-6">
+                  <div className="flex items-center gap-2 mb-5">
+                    <div className="w-8 h-8 rounded-xl bg-blue-100 flex items-center justify-center">
+                      <Receipt size={16} className="text-blue-600" />
                     </div>
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tax Rate (%)</label>
-                      <input 
-                        type="number" 
-                        placeholder="e.g., 9" 
-                        className="input-field" 
-                        value={newTax.rate || ''}
-                        onChange={e => setNewTax({ ...newTax, rate: parseFloat(e.target.value) || 0 })}
-                      />
+                    <div>
+                      <h4 className="text-sm font-black text-slate-900">Item-Level GST Rates</h4>
+                      <p className="text-[11px] text-slate-500">Combined total: <span className="font-black text-blue-700">{totalGst.toFixed(2)}% GST</span></p>
                     </div>
                   </div>
-                  <div className="flex justify-end gap-2">
-                    <button onClick={() => setShowAddTax(false)} className="btn-secondary text-xs py-2">Cancel</button>
-                    <button 
-                      onClick={() => {
+
+                  <div className="grid grid-cols-2 gap-5">
+                    {/* CGST */}
+                    <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-sm">
+                      <div className="flex items-center gap-2 mb-3">
+                        <div className="w-6 h-6 rounded-lg bg-emerald-50 flex items-center justify-center text-[10px] font-black text-emerald-700">C</div>
+                        <span className="text-xs font-black text-gray-700 uppercase tracking-widest">CGST</span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min="0" max="50" step="0.5"
+                          className="input-field pr-8 text-xl font-black text-slate-900"
+                          value={cgstEntry.rate}
+                          onChange={e => saveTaxRate('CGST', parseFloat(e.target.value) || 0)}
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 font-black text-sm">%</span>
+                      </div>
+                      <p className="text-[10px] text-gray-400 mt-1.5">Central Goods & Services Tax</p>
+                    </div>
+
+                    {/* SGST */}
+                    <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-sm">
+                      <div className="flex items-center gap-2 mb-3">
+                        <div className="w-6 h-6 rounded-lg bg-purple-50 flex items-center justify-center text-[10px] font-black text-purple-700">S</div>
+                        <span className="text-xs font-black text-gray-700 uppercase tracking-widest">SGST</span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min="0" max="50" step="0.5"
+                          className="input-field pr-8 text-xl font-black text-slate-900"
+                          value={sgstEntry.rate}
+                          onChange={e => saveTaxRate('SGST', parseFloat(e.target.value) || 0)}
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 font-black text-sm">%</span>
+                      </div>
+                      <p className="text-[10px] text-gray-400 mt-1.5">State Goods & Services Tax</p>
+                    </div>
+                  </div>
+
+                  {/* Combined total bar */}
+                  <div className="mt-4 bg-white rounded-xl border border-gray-100 px-4 py-3 flex items-center justify-between">
+                    <span className="text-xs font-black text-gray-500 uppercase tracking-widest">Total GST</span>
+                    <span className="text-lg font-black text-blue-700">{totalGst.toFixed(2)}%</span>
+                  </div>
+                </div>
+
+                {/* Bill Preview */}
+                <div className="bg-amber-50 border border-amber-100 rounded-2xl p-5">
+                  <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-3">📄 Bill Preview (on ₹1,000 taxable amount)</h4>
+                  <div className="space-y-1.5 font-mono text-sm">
+                    <div className="flex justify-between text-amber-700">
+                      <span>Subtotal Before Tax</span>
+                      <span>{formatCurrency(1000, settings.currency)}</span>
+                    </div>
+                    <div className="flex justify-between text-amber-700">
+                      <span>CGST ({cgstEntry.rate}%)</span>
+                      <span>+{formatCurrency(1000 * cgstEntry.rate / 100, settings.currency)}</span>
+                    </div>
+                    <div className="flex justify-between text-amber-700">
+                      <span>SGST ({sgstEntry.rate}%)</span>
+                      <span>+{formatCurrency(1000 * sgstEntry.rate / 100, settings.currency)}</span>
+                    </div>
+                    <div className="flex justify-between font-black text-amber-900 border-t border-amber-200 pt-2 mt-1">
+                      <span>Grand Total</span>
+                      <span>{formatCurrency(1000 * (1 + totalGst / 100), settings.currency)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Other Tax Components */}
+                {otherTaxes.length > 0 && (
+                  <div>
+                    <h4 className="text-xs font-black text-gray-500 uppercase tracking-widest mb-3">Other Tax Components</h4>
+                    <div className="space-y-2">
+                      {otherTaxes.map(tax => (
+                        <div key={tax.id} className="flex items-center justify-between p-3 bg-white border border-gray-100 rounded-xl">
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 bg-primary-50 text-primary-600 rounded-lg flex items-center justify-center font-bold text-xs">%</div>
+                            <div>
+                              <p className="text-sm font-bold text-gray-900">{tax.label}</p>
+                              <p className="text-xs text-gray-500">{tax.rate}% Tax Rate</p>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => updateSettings({ taxes: settings.taxes.filter(t => t.id !== tax.id) })}
+                            className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-red-600 transition-colors"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Add extra tax component */}
+                {showAddTax ? (
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 animate-slide-up">
+                    <h4 className="text-sm font-bold text-slate-900 mb-4">New Tax Component</h4>
+                    <div className="grid grid-cols-2 gap-4 mb-4">
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tax Label</label>
+                        <input type="text" placeholder="e.g., Service Charge" className="input-field" value={newTax.label} onChange={e => setNewTax({ ...newTax, label: e.target.value })} />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tax Rate (%)</label>
+                        <input type="number" placeholder="e.g., 2" className="input-field" value={newTax.rate || ''} onChange={e => setNewTax({ ...newTax, rate: parseFloat(e.target.value) || 0 })} />
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => setShowAddTax(false)} className="btn-secondary text-xs py-2">Cancel</button>
+                      <button onClick={() => {
                         if (newTax.label && newTax.rate >= 0) {
                           updateSettings({ taxes: [...settings.taxes, { ...newTax, id: `tax-${Date.now()}` }] });
                           setNewTax({ label: '', rate: 0 });
                           setShowAddTax(false);
                         }
-                      }} 
-                      className="btn-primary text-xs py-2"
-                    >
-                      Add Component
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-3">
-                {settings.taxes.map((tax) => (
-                  <div key={tax.id} className="flex items-center justify-between p-4 bg-white border border-gray-100 rounded-xl shadow-sm hover:shadow-md transition-all">
-                    <div className="flex items-center gap-4">
-                      <div className="w-10 h-10 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center font-bold">
-                        %
-                      </div>
-                      <div>
-                        <p className="text-sm font-bold text-gray-900">{tax.label}</p>
-                        <p className="text-xs text-gray-500">{tax.rate}% Tax Rate</p>
-                      </div>
+                      }} className="btn-primary text-xs py-2">Add Component</button>
                     </div>
-                    <button
-                      onClick={() => updateSettings({ taxes: settings.taxes.filter(t => t.id !== tax.id) })}
-                      className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-red-600 transition-colors"
-                    >
-                      <Trash2 size={14} />
-                    </button>
                   </div>
-                ))}
-
-                {settings.taxes.length === 0 && (
-                  <div className="text-center py-12 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
-                    <Receipt className="mx-auto text-gray-300 mb-2" size={32} />
-                    <p className="text-sm text-gray-500 uppercase tracking-widest font-bold">No taxes configured</p>
-                    <p className="text-xs text-gray-400 mt-1">Add tax components like CGST, SGST to get started.</p>
-                  </div>
+                ) : (
+                  <button onClick={() => setShowAddTax(true)} className="btn-secondary text-xs">
+                    <Plus size={14} /> Add Other Tax Component
+                  </button>
                 )}
               </div>
+            );
+          })()}
 
-              {settings.taxes.length > 0 && (
-                <div className="mt-8 bg-amber-50 rounded-2xl p-5 border border-amber-100">
-                  <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-3">Billing Summary Preview</h4>
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-sm text-amber-700">
-                      <span>Subtotal</span>
-                      <span>{formatCurrency(1000, settings.currency)}</span>
-                    </div>
-                    {settings.taxes.map(tax => (
-                      <div key={tax.id} className="flex justify-between text-sm text-amber-700">
-                        <span>{tax.label} ({tax.rate}%)</span>
-                        <span>{formatCurrency(1000 * tax.rate / 100, settings.currency)}</span>
-                      </div>
-                    ))}
-                    <span>Grand Total (Est.)</span>
-                    <span>{formatCurrency(1000 * (1 + settings.taxes.reduce((acc, t) => acc + t.rate, 0) / 100), settings.currency)}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
 
           {/* Receipt */}
           {activeTab === 'receipt' && (

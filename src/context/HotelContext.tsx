@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
 import {
   FoodItem, Category, Modifier, Discount, TableInfo, Order,
   Customer, Employee, Booking, PurchaseHistory, Settings,
@@ -78,6 +78,9 @@ interface HotelContextType {
   // Settings
   updateSettings: (settings: Partial<Settings>) => void;
 
+  // Token system
+  generateToken: () => string;
+
   // Notifications
   notifications: AppNotification[];
   addNotification: (n: Omit<AppNotification, 'id' | 'timestamp'>) => void;
@@ -127,6 +130,16 @@ export function HotelProvider({ children }: { children: ReactNode }) {
   const [purchaseHistory, setPurchaseHistory] = useState<PurchaseHistory[]>(() => loadFromStorage('hotel_purchases', seedPurchaseHistory));
   const [settings, setSettings] = useState<Settings>(() => loadFromStorage('hotel_settings', seedSettings));
   const [notifications, setNotifications] = useState<AppNotification[]>(() => loadFromStorage('hotel_notifications_v2', []));
+
+  // ── Token counter state: { date: 'YYYY-MM-DD', counter: number } ──
+  const [tokenState, setTokenState] = useState<{ date: string; counter: number }>(() => {
+    const today = new Date().toISOString().split('T')[0];
+    const stored = loadFromStorage<{ date: string; counter: number }>('hotel_token_counter', { date: today, counter: 0 });
+    // Reset if it's a new day
+    return stored.date === today ? stored : { date: today, counter: 0 };
+  });
+
+  useEffect(() => { saveToStorage('hotel_token_counter', tokenState); }, [tokenState]);
 
   // Persist to localStorage
   useEffect(() => { saveToStorage('hotel_items_v2', items); }, [items]);
@@ -313,6 +326,23 @@ export function HotelProvider({ children }: { children: ReactNode }) {
   const updateDiscount = useCallback((id: string, updates: Partial<Discount>) => setDiscounts(prev => prev.map(d => d.id === id ? { ...d, ...updates } : d)), []);
   const deleteDiscount = useCallback((id: string) => setDiscounts(prev => prev.filter(d => d.id !== id)), []);
 
+  // Token generator — daily reset, 3-digit zero-padded
+  // Use a ref so the returned token is always the correct incremented value (setState is async).
+  const tokenCounterRef = useRef<number>(tokenState.counter);
+  const tokenDateRef = useRef<string>(tokenState.date);
+
+  const generateToken = useCallback((): string => {
+    const today = new Date().toISOString().split('T')[0];
+    if (tokenDateRef.current !== today) {
+      tokenDateRef.current = today;
+      tokenCounterRef.current = 0;
+    }
+    tokenCounterRef.current += 1;
+    const token = String(tokenCounterRef.current).padStart(3, '0');
+    setTokenState({ date: today, counter: tokenCounterRef.current });
+    return token;
+  }, []);
+
   // Order actions
   const addOrder = useCallback((order: Order) => {
     setOrders(prev => [order, ...prev]);
@@ -463,6 +493,7 @@ export function HotelProvider({ children }: { children: ReactNode }) {
       rewardEmployee, addOrUpdateCustomer,
       addPurchase,
       updateSettings,
+      generateToken,
       notifications, addNotification, dismissNotification,
     }}>
       {children}

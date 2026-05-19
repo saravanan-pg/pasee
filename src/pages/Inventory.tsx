@@ -17,7 +17,7 @@ export default function Inventory() {
   const [searchQuery, setSearchQuery] = useState('');
   const [stockView, setStockView] = useState<StockView>('all');
   const [categoryFilter, setCategoryFilter] = useState('All');
-  const [ignoredAlerts, setIgnoredAlerts] = useState<Set<string>>(new Set());
+  const [ignoredAlerts, setIgnoredAlerts] = useState<Record<string, { by: string, date: string }>>({});
   const [showRestockModal, setShowRestockModal] = useState(false);
   const [restockItem, setRestockItem] = useState<string | null>(null);
   const [restockForm, setRestockForm] = useState({ quantity: '', cost: '' });
@@ -49,15 +49,15 @@ export default function Inventory() {
   const lowStockItems = visibleItems.filter(i => getStockStatus(i) === 'low');
   const outOfStockItems = visibleItems.filter(i => getStockStatus(i) === 'out');
   const totalStockValue = trackedItems.reduce((s, i) => s + (i.liveInventory * i.cost), 0);
-  const ignoredItemsCount = trackedItems.filter(i => ignoredAlerts.has(i.id) && i.liveInventory <= i.minStock).length;
+  const ignoredItemsCount = trackedItems.filter(i => !!ignoredAlerts[i.id]).length;
 
   const getFilteredItems = () => {
     let filtered = trackedItems;
     if (stockView === 'in') filtered = inStockItems;
-    else if (stockView === 'low') filtered = lowStockItems.filter(i => !ignoredAlerts.has(i.id));
-    else if (stockView === 'out') filtered = outOfStockItems.filter(i => !ignoredAlerts.has(i.id));
+    else if (stockView === 'low') filtered = lowStockItems.filter(i => !ignoredAlerts[i.id]);
+    else if (stockView === 'out') filtered = outOfStockItems.filter(i => !ignoredAlerts[i.id]);
     else if (stockView === 'expired') filtered = trackedItems.filter(i => (getStockStatus(i) as string) === 'expired');
-    else if (stockView === 'ignored') filtered = trackedItems.filter(i => ignoredAlerts.has(i.id) && i.liveInventory <= i.minStock);
+    else if (stockView === 'ignored') filtered = trackedItems.filter(i => !!ignoredAlerts[i.id]);
 
     if (categoryFilter !== 'All') {
       filtered = filtered.filter(i => i.category === categoryFilter);
@@ -84,9 +84,9 @@ export default function Inventory() {
   const toggleIgnore = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setIgnoredAlerts(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const next = { ...prev };
+      if (next[id]) delete next[id];
+      else next[id] = { by: user?.name || 'Staff', date: new Date().toLocaleDateString() };
       return next;
     });
   };
@@ -138,9 +138,9 @@ export default function Inventory() {
 
     if (newQty > item.liveInventory) {
       setIgnoredAlerts(prev => {
-        const newSet = new Set(prev);
-        newSet.delete(updateStockItem);
-        return newSet;
+        const next = { ...prev };
+        delete next[updateStockItem];
+        return next;
       });
     }
 
@@ -193,7 +193,7 @@ export default function Inventory() {
       </div>
 
       {/* Stock Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="stat-card animate-slide-up cursor-pointer hover:-translate-y-0.5 transition-all" style={{ animationFillMode: 'both' }} onClick={() => setStockView('in')}>
           <div className="flex items-start justify-between">
             <div>
@@ -221,6 +221,15 @@ export default function Inventory() {
             <div className="bg-red-50 p-2.5 rounded-xl"><XCircle size={18} className="text-red-600" /></div>
           </div>
         </div>
+        <div className="stat-card animate-slide-up stagger-4 cursor-pointer hover:-translate-y-0.5 transition-all" style={{ animationFillMode: 'both' }} onClick={() => setStockView('ignored')}>
+          <div className="flex items-start justify-between">
+            <div>
+              <p className="text-sm text-slate-600 font-medium">Ignored</p>
+              <p className="text-2xl font-bold text-slate-700 mt-1">{ignoredItemsCount}</p>
+            </div>
+            <div className="bg-slate-50 p-2.5 rounded-xl"><BellOff size={18} className="text-slate-500" /></div>
+          </div>
+        </div>
       </div>
 
       {/* Urgent Alerts */}
@@ -233,7 +242,7 @@ export default function Inventory() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {outOfStockItems.map(item => {
-              const isIgnored = ignoredAlerts.has(item.id);
+              const isIgnored = !!ignoredAlerts[item.id];
               return (
                 <div key={item.id} className={`bg-white rounded-lg px-3 py-2.5 flex items-center justify-between border ${isIgnored ? 'border-gray-200 bg-gray-50/50' : 'border-red-100'}`}>
                   <div className={`flex items-center gap-2 ${isIgnored ? 'opacity-50' : ''}`}>
@@ -277,7 +286,7 @@ export default function Inventory() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {lowStockItems.map(item => {
-              const isIgnored = ignoredAlerts.has(item.id);
+              const isIgnored = !!ignoredAlerts[item.id];
               return (
                 <div key={item.id} className={`bg-white rounded-lg px-3 py-2.5 flex items-center justify-between border ${isIgnored ? 'border-gray-200 bg-gray-50/50' : 'border-amber-100'}`}>
                   <div className={`flex items-center gap-2 ${isIgnored ? 'opacity-50' : ''}`}>
@@ -344,8 +353,9 @@ export default function Inventory() {
           {([
             { key: 'all' as const, label: 'All Items', count: trackedItems.length, color: 'bg-primary-600' },
             { key: 'in' as const, label: 'In Stock', count: inStockItems.length, color: 'bg-emerald-600' },
-            { key: 'low' as const, label: 'Low Stock', count: lowStockItems.filter(i => !ignoredAlerts.has(i.id)).length, color: 'bg-amber-500' },
-            { key: 'out' as const, label: 'Out of Stock', count: outOfStockItems.filter(i => !ignoredAlerts.has(i.id)).length, color: 'bg-red-600' },
+            { key: 'low' as const, label: 'Low Stock', count: lowStockItems.filter(i => !ignoredAlerts[i.id]).length, color: 'bg-amber-500' },
+            { key: 'out' as const, label: 'Out of Stock', count: outOfStockItems.filter(i => !ignoredAlerts[i.id]).length, color: 'bg-red-600' },
+            { key: 'ignored' as const, label: 'Ignored', count: ignoredItemsCount, color: 'bg-slate-600' },
           ]).map(f => (
             <button key={f.key} onClick={() => setStockView(f.key)}
               className={`px-3 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 ${stockView === f.key
@@ -364,7 +374,7 @@ export default function Inventory() {
       <div className="card overflow-x-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-semibold text-sm text-gray-900">
-            {stockView === 'all' ? 'All Items' : stockView === 'in' ? '✅ In Stock Items' : stockView === 'low' ? '⚡ Low Stock Items' : '❌ Out of Stock Items'}
+            {stockView === 'all' ? 'All Items' : stockView === 'in' ? '✅ In Stock Items' : stockView === 'low' ? '⚡ Low Stock Items' : stockView === 'out' ? '❌ Out of Stock Items' : '🔕 Ignored Alerts'}
             <span className="ml-2 text-gray-400 font-normal">({filteredItems.length})</span>
           </h3>
         </div>
@@ -375,19 +385,28 @@ export default function Inventory() {
                 <span className="flex items-center gap-1">Item <ArrowUpDown size={12} /></span>
               </th>
               <th className="table-header">Category</th>
-              <th className="table-header text-right">Threshold</th>
-              <th className="table-header text-right">Inventory Storing</th>
-              <th className="table-header text-right cursor-pointer" onClick={() => toggleSort('liveInventory')}>
-                <span className="flex items-center gap-1 justify-end">Live Inventory <ArrowUpDown size={12} /></span>
-              </th>
-              <th className="table-header text-center">Stock Status</th>
-              <th className="table-header text-center">Quick Adjust</th>
-              <th className="table-header text-center">Actions</th>
+              {stockView !== 'ignored' ? (
+                <>
+                  <th className="table-header text-right">Threshold</th>
+                  <th className="table-header text-right">Inventory Storing</th>
+                  <th className="table-header text-right cursor-pointer" onClick={() => toggleSort('liveInventory')}>
+                    <span className="flex items-center gap-1 justify-end">Live Inventory <ArrowUpDown size={12} /></span>
+                  </th>
+                  <th className="table-header text-center">Stock Status</th>
+                  <th className="table-header text-center">Quick Adjust</th>
+                  <th className="table-header text-center">Actions</th>
+                </>
+              ) : (
+                <>
+                  <th className="table-header text-center">IGNORED BY</th>
+                  <th className="table-header text-center">DATE</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
             {filteredItems.length === 0 ? (
-              <tr><td colSpan={8} className="text-center py-12 text-gray-400 text-sm">No items in this category</td></tr>
+              <tr><td colSpan={stockView === 'ignored' ? 4 : 8} className="text-center py-12 text-gray-400 text-sm">No items in this category</td></tr>
             ) : (
               filteredItems.map(item => {
                 const status = getStockStatus(item);
@@ -404,74 +423,89 @@ export default function Inventory() {
                       </div>
                     </td>
                     <td className="table-cell text-sm text-gray-500">{item.category}</td>
-                    <td className="table-cell text-right text-sm font-medium text-gray-600">{item.minStock}</td>
-                    <td className="table-cell text-right">
-                      <span className="font-semibold text-gray-700 text-sm">{item.inventoryStoring ?? 0}</span>
-                    </td>
-                    <td className="table-cell text-right">
-                      <span className={`font-bold text-sm min-w-[40px] text-right ${cfg.textColor}`}>
-                        {item.liveInventory ?? 0}
-                      </span>
-                    </td>
-                    <td className="table-cell text-center">
-                      <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-tight uppercase ring-1 ${cfg.bgColor} ${cfg.textColor} ${cfg.ringColor}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotColor} animate-pulse`}></span>
-                        {cfg.label}
-                      </span>
-                    </td>
-                    <td className="table-cell text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => handleQuickIncrement(item.id, -1)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 hover:bg-rose-100 hover:text-rose-600 flex items-center justify-center transition-all disabled:opacity-30 active:scale-90"
-                          disabled={item.liveInventory === 0}
-                        >
-                          <Minus size={14} />
-                        </button>
-                        <input 
-                          type="number"
-                          value={item.liveInventory ?? 0}
-                          onChange={(e) => {
-                            const val = parseInt(e.target.value) || 0;
-                            const diff = val - (item.liveInventory ?? 0);
-                            handleQuickIncrement(item.id, diff);
-                          }}
-                          className="w-14 h-8 rounded-xl bg-slate-50 border border-slate-200 text-center text-sm font-black text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <button
-                          onClick={() => handleQuickIncrement(item.id, 1)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 hover:bg-emerald-100 hover:text-emerald-600 flex items-center justify-center transition-all active:scale-90"
-                        >
-                          <Plus size={14} />
-                        </button>
-                      </div>
-                    </td>
-                    <td className="table-cell text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => { setRestockItem(item.id); setRestockForm({ quantity: '', cost: '' }); setShowRestockModal(true); }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${status === 'out'
-                            ? 'bg-red-600 text-white hover:bg-red-700'
-                            : status === 'low'
-                              ? 'bg-amber-500 text-white hover:bg-amber-600'
-                              : 'bg-primary-50 text-primary-600 hover:bg-primary-100'
-                            }`}
-                        >
-                          Add Stock
-                        </button>
-                        {status !== 'in' && (
-                          <button
-                            onClick={(e) => toggleIgnore(item.id, e)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${ignoredAlerts.has(item.id)
-                              ? 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-200'
-                              : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50 hover:text-gray-700'
-                              }`}
-                          >
-                            {ignoredAlerts.has(item.id) ? 'Un-Ignore' : 'Ignore'}
-                          </button>
-                        )}
-                      </div>
-                    </td>
+                    {stockView !== 'ignored' ? (
+                      <>
+                        <td className="table-cell text-right text-sm font-medium text-gray-600">{item.minStock}</td>
+                        <td className="table-cell text-right">
+                          <span className="font-semibold text-gray-700 text-sm">{item.inventoryStoring ?? 0}</span>
+                        </td>
+                        <td className="table-cell text-right">
+                          <span className={`font-bold text-sm min-w-[40px] text-right ${cfg.textColor}`}>
+                            {item.liveInventory ?? 0}
+                          </span>
+                        </td>
+                        <td className="table-cell text-center">
+                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-tight uppercase ring-1 ${cfg.bgColor} ${cfg.textColor} ${cfg.ringColor}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotColor} animate-pulse`}></span>
+                            {cfg.label}
+                          </span>
+                        </td>
+                        <td className="table-cell text-center">
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              onClick={() => handleQuickIncrement(item.id, -1)}
+                              className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 hover:bg-rose-100 hover:text-rose-600 flex items-center justify-center transition-all disabled:opacity-30 active:scale-90"
+                              disabled={item.liveInventory === 0}
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <input 
+                              type="number"
+                              value={item.liveInventory ?? 0}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value) || 0;
+                                const diff = val - (item.liveInventory ?? 0);
+                                handleQuickIncrement(item.id, diff);
+                              }}
+                              className="w-14 h-8 rounded-xl bg-slate-50 border border-slate-200 text-center text-sm font-black text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                            <button
+                              onClick={() => handleQuickIncrement(item.id, 1)}
+                              className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 hover:bg-emerald-100 hover:text-emerald-600 flex items-center justify-center transition-all active:scale-90"
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="table-cell text-center">
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              onClick={() => { setRestockItem(item.id); setRestockForm({ quantity: '', cost: '' }); setShowRestockModal(true); }}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${status === 'out'
+                                ? 'bg-red-600 text-white hover:bg-red-700'
+                                : status === 'low'
+                                  ? 'bg-amber-500 text-white hover:bg-amber-600'
+                                  : 'bg-primary-50 text-primary-600 hover:bg-primary-100'
+                                }`}
+                            >
+                              Add Stock
+                            </button>
+                            {status !== 'in' && (
+                              <button
+                                onClick={(e) => toggleIgnore(item.id, e)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${!!ignoredAlerts[item.id]
+                                  ? 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-200'
+                                  : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50 hover:text-gray-700'
+                                  }`}
+                              >
+                                {!!ignoredAlerts[item.id] ? 'Un-Ignore' : 'Ignore'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="table-cell text-center">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-bold uppercase tracking-tight ring-1 ring-slate-200">
+                            {ignoredAlerts[item.id]?.by || 'System'}
+                          </span>
+                        </td>
+                        <td className="table-cell text-center">
+                          <span className="text-sm font-bold text-slate-700">{ignoredAlerts[item.id]?.date}</span>
+                        </td>
+                      </>
+                    )}
                   </tr>
                 );
               })

@@ -5,9 +5,10 @@ import {
   CalendarDays, UtensilsCrossed, Plus, Check,
   ShoppingBag, ArrowRight, Search, 
   Minus, ArrowLeft,
-  Users, Trash2, Edit2,
+  Users, Trash2,
   Printer, X, FileText, Zap, Percent,
-  Snowflake, Fan
+  Snowflake, Fan,
+  CreditCard, Smartphone, Banknote, CheckCircle2
 } from 'lucide-react';
 import { format } from 'date-fns';
 
@@ -29,10 +30,13 @@ interface CartItem {
   id: string;
   name: string;
   category: string;
-  price: number;        // original price
-  discountedPrice: number; // price after item discount (= price if no discount)
-  discountAmount: number;  // per-unit discount
-  discountLabel: string;   // e.g. "10% OFF" or "Festival Offer"
+  price: number;           // original unit price
+  discountedPrice: number; // price after item discount
+  discountAmount: number;  // per-unit discount amount
+  discountLabel: string;   // e.g. "10% OFF"
+  gstPercent: number;      // total GST % for this item (e.g. 5)
+  gstAmount: number;       // GST amount per unit on discounted price
+  finalAmount: number;     // discountedPrice + gstAmount (per unit)
   image: string;
   quantity: number;
   status: 'placed' | 'new';
@@ -42,7 +46,7 @@ export default function Dining() {
   const { 
     tables, items, employees, orders, addOrUpdateCustomer, 
     addOrder, updateOrder, updateTable, settings, updateSettings,
-    completeOrder, addTable, deleteTable, discounts
+    completeOrder, addTable, deleteTable, discounts, generateToken
   } = useHotel();
   
   // Navigation State
@@ -71,6 +75,20 @@ export default function Dining() {
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [receiptMode, setReceiptMode] = useState<'bill' | 'kot'>('bill');
   const [kotData, setKotData] = useState<CartItem[]>([]);
+  const [currentToken, setCurrentToken] = useState<string>('');
+
+  // Payment Workflow State (extends existing billing, does not replace it)
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'Cash' | 'Card' | 'UPI' | null>(null);
+  const [paymentCompleted, setPaymentCompleted] = useState(false);
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [upiPaid, setUpiPaid] = useState(false);
+  const [cardPaid, setCardPaid] = useState(false);
+  const [transactionId, setTransactionId] = useState('');
+  const [cardHolderName, setCardHolderName] = useState('');
+  const [cardLastFour, setCardLastFour] = useState('');
+
+  // AC Confirmation Modal State
+  const [isAcConfirmationModalOpen, setIsAcConfirmationModalOpen] = useState(false);
 
   // Config State
   const [editingTable, setEditingTable] = useState<any>(null);
@@ -92,6 +110,16 @@ export default function Dining() {
     setShowSectionModal(false);
   };
 
+  const handleDeleteSection = (sectionName: string) => {
+    const updated = sections.filter(sec => sec !== sectionName);
+    setSections(updated);
+    localStorage.setItem('restaurant_sections', JSON.stringify(updated));
+    setTableForm((prev: any) => ({
+      ...prev,
+      section: prev.section === sectionName ? '' : prev.section
+    }));
+  };
+
   const [tableForm, setTableForm] = useState<any>({
     number: '',
     capacity: 4,
@@ -104,24 +132,6 @@ export default function Dining() {
   const [appliedDiscount, setAppliedDiscount] = useState<AppliedDiscount | null>(null);
   const [manualRefund, setManualRefund] = useState<number>(0);
 
-  // Branding State — sourced from centralized Settings context
-  const [isBrandModalOpen, setIsBrandModalOpen] = useState(false);
-  const [tempBrandName, setTempBrandName] = useState('');
-  const [tempBrandAddress, setTempBrandAddress] = useState('');
-  const [tempBrandPhone, setTempBrandPhone] = useState('');
-  const [tempBrandGst, setTempBrandGst] = useState('');
-
-  const handleSaveBrandName = () => {
-    const name = tempBrandName.trim();
-    if (name.length === 0 || name.length > 60) return;
-    updateSettings({
-      hotelName: name,
-      hotelAddress: tempBrandAddress.trim() || settings.hotelAddress,
-      hotelPhone: tempBrandPhone.trim() || settings.hotelPhone,
-      gstNumber: tempBrandGst.trim() || settings.gstNumber,
-    });
-    setIsBrandModalOpen(false);
-  };
 
   const selectedTable = useMemo(() => 
     tables.find(t => t.id === selectedTableId), 
@@ -156,41 +166,53 @@ export default function Dining() {
   }, [items]);
 
 
-  // AC Ambience Charge: ₹100 flat for AC tables
+  // AC Ambience Charge: â‚¹100 flat for AC tables
   const AC_AMBIENCE_CHARGE = 100;
 
   const totals = useMemo(() => {
-    // Item subtotal uses discounted prices
-    const itemSubtotal = cart.reduce((acc, item) => acc + (item.discountedPrice * item.quantity), 0);
-    const totalItemDiscounts = cart.reduce((acc, item) => acc + (item.discountAmount * item.quantity), 0);
-    const originalSubtotal = cart.reduce((acc, item) => acc + (item.price * item.quantity), 0);
+    // Per-item calculations are already stored in cart items
+    const originalSubtotal  = cart.reduce((acc, item) => acc + (item.price           * item.quantity), 0);
+    const totalItemDiscounts = cart.reduce((acc, item) => acc + (item.discountAmount  * item.quantity), 0);
+    const taxableAmount     = cart.reduce((acc, item) => acc + (item.discountedPrice * item.quantity), 0);
+    const totalGstOnItems   = cart.reduce((acc, item) => acc + (item.gstAmount       * item.quantity), 0);
+    const itemsFinalTotal   = cart.reduce((acc, item) => acc + (item.finalAmount     * item.quantity), 0);
 
-    // AC charge applied before tax calculation
+    // AC charge is added flat — not taxed separately
     const isAcTable = selectedTable?.environment === 'AC';
-    const acCharge = isAcTable ? AC_AMBIENCE_CHARGE : 0;
+    const acCharge  = isAcTable ? AC_AMBIENCE_CHARGE : 0;
 
-    const taxableAmount = itemSubtotal + acCharge;
+    // Total GST split 50/50 into CGST + SGST
+    const totalCgst = Math.round((totalGstOnItems / 2) * 100) / 100;
+    const totalSgst = Math.round((totalGstOnItems / 2) * 100) / 100;
+    const totalGst  = Math.round((totalCgst + totalSgst) * 100) / 100;
 
-    // Calculate taxes on (discounted subtotal + AC charge)
-    const taxItems = calculateItemizedTaxes(taxableAmount, settings.taxes);
-    const totalTax = taxItems.reduce((acc, t) => acc + t.amount, 0);
+    // Grand total = item final amounts + AC charge (GST already baked into finalAmount)
+    const grandTotal = Math.max(0, Math.round((itemsFinalTotal + acCharge) * 100) / 100);
 
-    const grandTotal = Math.max(0, taxableAmount + totalTax);
+    // Legacy taxItems shape — kept so other code that reads taxItems still works
+    const taxItems = [
+      { label: 'CGST', rate: 0, amount: totalCgst },
+      { label: 'SGST', rate: 0, amount: totalSgst },
+    ];
 
     return {
       originalSubtotal,
-      subtotal: itemSubtotal,
+      subtotal: taxableAmount,          // = sum of discounted prices
       totalItemDiscounts,
+      taxableAmount,
+      totalCgst,
+      totalSgst,
+      totalGst,
       acCharge,
       isAcTable,
       taxItems,
-      totalTax,
+      totalTax: totalGst,
       discount: 0,
       appliedDiscount: null,
       refund: 0,
       grandTotal
     };
-  }, [cart, settings.taxes, selectedTable]);
+  }, [cart, selectedTable]);
 
   // Handlers
   const handleTableSelect = (tableId: string) => {
@@ -220,6 +242,10 @@ export default function Dining() {
               }
               discountedPrice = oi.price - discountAmount;
             }
+            const rawGst = itemInfo?.gst ?? ((itemInfo?.cgst ?? 0) + (itemInfo?.sgst ?? 0));
+            const gstPercent = (itemInfo?.taxLinking === 'item' || !itemInfo?.taxLinking) ? rawGst : 0;
+            const gstAmount  = Math.round(discountedPrice * (gstPercent / 100) * 100) / 100;
+            const finalAmount = Math.round((discountedPrice + gstAmount) * 100) / 100;
             return {
               id: oi.itemId,
               name: oi.itemName,
@@ -228,6 +254,9 @@ export default function Dining() {
               discountedPrice,
               discountAmount,
               discountLabel,
+              gstPercent,
+              gstAmount,
+              finalAmount,
               image: itemInfo?.image || '🍽️',
               quantity: oi.quantity,
               status: 'placed' as const
@@ -236,12 +265,14 @@ export default function Dining() {
           setCart(loadedCart);
           setAppliedDiscount(existingOrder.appliedDiscount || null);
           setManualRefund(existingOrder.refundAmount || 0);
+          // Restore token for this order
+          setCurrentToken(existingOrder.tokenNumber || '');
           setBookingForm(prev => ({
             ...prev,
             customerName: existingOrder.customerName
           }));
         } else {
-          // Order ID in table doesn't match any order — treat as fresh
+          // Order ID in table doesn't match any order â€” treat as fresh
           setCart([]);
         }
       } else {
@@ -280,7 +311,7 @@ export default function Dining() {
     );
     
     if (selectedTableId) {
-      // Mark table as occupied. Do NOT set currentOrder here —
+      // Mark table as occupied. Do NOT set currentOrder here â€”
       // it will be set correctly by addOrder() when the first item is placed.
       updateTable(selectedTableId, { 
         status: 'occupied', 
@@ -313,6 +344,13 @@ export default function Dining() {
       discountedPrice = item.price - discountAmount;
     }
 
+    // Per-item GST: applied on discounted price, ONLY when taxLinking = 'item'
+    // gst field = total GST %; if not set, fall back to cgst+sgst
+    const rawGst = item.gst ?? ((item.cgst ?? 0) + (item.sgst ?? 0));
+    const gstPercent = (item.taxLinking === 'item' || !item.taxLinking) ? rawGst : 0;
+    const gstAmount  = Math.round(discountedPrice * (gstPercent / 100) * 100) / 100;
+    const finalAmount = Math.round((discountedPrice + gstAmount) * 100) / 100;
+
     setCart(prev => {
       // Look for existing 'new' item to merge quantity
       const existingNew = prev.find(i => i.id === item.id && i.status === 'new');
@@ -329,6 +367,9 @@ export default function Dining() {
         discountedPrice,
         discountAmount,
         discountLabel,
+        gstPercent,
+        gstAmount,
+        finalAmount,
         image: item.image,
         quantity: 1,
         status: 'new'
@@ -408,12 +449,14 @@ export default function Dining() {
         });
       }
     } else {
-      // Create new order
+      // Create new order â€” generate token first
+      const token = generateToken();
       const subtotal = newItems.reduce((acc, i) => acc + (i.price * i.quantity), 0);
       const orderId = `ord-${Date.now()}`;
 
       addOrder({
         id: orderId,
+        tokenNumber: token,
         items: newItems.map(i => ({
           itemId: i.id,
           itemName: i.name,
@@ -444,6 +487,8 @@ export default function Dining() {
       if (selectedTableId) {
         updateTable(selectedTableId, { currentOrder: orderId });
       }
+      // Track token in local state for display
+      setCurrentToken(token);
     }
 
     // CRITICAL: Merge new items into placed items in local cart to clean up UI
@@ -472,12 +517,20 @@ export default function Dining() {
     setIsReceiptModalOpen(true);
   };
 
+  const handleAcConfirmation = (isAc: boolean) => {
+    if (selectedTableId) {
+      updateTable(selectedTableId, { environment: isAc ? 'AC' : 'Non-AC' });
+    }
+    setIsAcConfirmationModalOpen(false);
+    showReceipt('bill');
+  };
+
   const handleSaveAndExit = () => {
     const newItems = cart.filter(i => i.status === 'new');
     if (newItems.length > 0) {
       handlePlaceOrder(false);
     }
-    // Go back to tables WITHOUT clearing state — order is saved in context
+    // Go back to tables WITHOUT clearing state â€” order is saved in context
     setActiveView('tables');
     setSelectedTableId(null);
     setCart([]);
@@ -490,7 +543,13 @@ export default function Dining() {
     }
     const orderId = selectedTable?.currentOrder;
     if (orderId) {
-      completeOrder(orderId, 'Cash');
+      const method = selectedPaymentMethod || 'Cash';
+      const txn = transactionId || `TXN-${Date.now()}`;
+      updateOrder(orderId, {
+        paymentMethod: method,
+        paymentStatus: 'paid',
+      });
+      completeOrder(orderId, method);
     }
     resetFlow();
   };
@@ -536,6 +595,16 @@ export default function Dining() {
     setSelectedTableId(null);
     setCart([]);
     setManualRefund(0);
+    setCurrentToken('');
+    // Reset payment workflow state
+    setSelectedPaymentMethod(null);
+    setPaymentCompleted(false);
+    setIsProcessingPayment(false);
+    setUpiPaid(false);
+    setCardPaid(false);
+    setTransactionId('');
+    setCardHolderName('');
+    setCardLastFour('');
     setBookingForm({
       customerName: '',
       phone: '',
@@ -606,30 +675,16 @@ export default function Dining() {
       <div className="mb-10 flex justify-between items-start px-2 min-h-[70px]">
         
         {/* Left Side: Brand Heading */}
-        <div className="flex flex-col items-start transition-all duration-500">
-          <div className="flex items-center gap-3 group">
-            <h1 className="text-4xl md:text-5xl font-black bg-gradient-to-r from-slate-900 via-slate-700 to-slate-900 bg-clip-text text-transparent tracking-[0.2em] uppercase drop-shadow-sm transition-all duration-500">
-              {settings.hotelName || 'PASEE'}
-            </h1>
-          </div>
+        <div className="flex flex-col items-start">
+          <h1 className="text-4xl md:text-5xl font-black bg-gradient-to-r from-slate-900 via-slate-700 to-slate-900 bg-clip-text text-transparent tracking-[0.2em] uppercase drop-shadow-sm">
+            PASEE
+          </h1>
           <p className="text-slate-500 text-sm mt-2 font-medium tracking-wide">
             {activeView === 'tables' && "Monitor tables and active guest sessions"}
             {activeView === 'booking' && `Initializing Table ${selectedTable?.number}`}
             {activeView === 'ordering' && `Tracking Stage: ${serviceStage}`}
             {activeView === 'config' && "Configure restaurant layout and seating"}
           </p>
-          <button 
-            onClick={() => {
-              setTempBrandName(settings.hotelName || '');
-              setTempBrandAddress(settings.hotelAddress || '');
-              setTempBrandPhone(settings.hotelPhone || '');
-              setTempBrandGst(settings.gstNumber || '');
-              setIsBrandModalOpen(true);
-            }}
-            className="mt-3 flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-500 bg-white hover:bg-slate-50 shadow-sm border border-slate-200 rounded-lg transition-colors"
-          >
-            <Edit2 size={13} /> Edit Restaurant Info
-          </button>
         </div>
         
         {/* Right Side: Action Buttons */}
@@ -688,11 +743,23 @@ export default function Dining() {
                   <div className="flex items-center gap-2 mt-1 text-slate-500 text-[11px] font-bold uppercase tracking-wider opacity-60">
                     <Users size={12} />
                     <span>{table.capacity} Seater</span>
-                    <span>•</span>
+                    <span>â€¢</span>
                     <span>{table.section}</span>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-slate-50 flex justify-between items-center">
+                  {/* Token badge for occupied tables */}
+                  {table.status !== 'available' && table.currentOrder && (() => {
+                    const orderToken = orders.find(o => o.id === table.currentOrder)?.tokenNumber;
+                    return orderToken ? (
+                      <div className="mt-2">
+                        <span className={`text-[9px] font-black px-2 py-0.5 rounded-full border uppercase tracking-widest ${theme.bg} ${theme.text} border-current opacity-80`}>
+                          # {orderToken}
+                        </span>
+                      </div>
+                    ) : null;
+                  })()}
+
+                  <div className="mt-4 pt-4 border-t border-slate-50 flex justify-between items-center">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none">
                       {table.status === 'available' ? 'Open' : table.serviceStage || 'Occupied'}
                     </span>
@@ -728,7 +795,7 @@ export default function Dining() {
                     <input type="number" className="bg-transparent border-none text-center font-black text-3xl w-full focus:ring-0" value={bookingForm.guests} readOnly />
                     <button type="button" onClick={() => setBookingForm(f => ({...f, guests: Math.min(20, f.guests + 1)}))} className="h-14 w-14 bg-white shadow-sm rounded-xl flex items-center justify-center text-emerald-600 hover:bg-emerald-50 transition-colors"><Plus size={22} /></button>
                   </div>
-                  <p className="text-xs text-slate-400 text-center font-medium">{bookingForm.guests} {bookingForm.guests === 1 ? 'Guest' : 'Guests'} · Table {selectedTable?.number} · {selectedTable?.section}</p>
+                  <p className="text-xs text-slate-400 text-center font-medium">{bookingForm.guests} {bookingForm.guests === 1 ? 'Guest' : 'Guests'} Â· Table {selectedTable?.number} Â· {selectedTable?.section}</p>
                 </div>
 
                 <div className="flex gap-4 pt-2">
@@ -779,9 +846,41 @@ export default function Dining() {
                         <Plus size={10} /> Add Section
                       </button>
                     </div>
-                    <select className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 focus:ring-2 focus:ring-emerald-500 transition-all font-bold text-slate-900" value={tableForm.section} onChange={e => setTableForm({...tableForm, section: e.target.value})}>
-                      {sections.map(sec => <option key={sec} value={sec}>{sec}</option>)}
-                    </select>
+                    <div className="space-y-3">
+                      {sections.map(sec => {
+                        const isSelected = tableForm.section === sec;
+                        return (
+                          <div key={sec} className={`w-full rounded-3xl border px-5 py-4 flex items-center justify-between transition-all ${isSelected ? 'border-emerald-500 bg-emerald-50 shadow-sm' : 'border-slate-200 bg-slate-50 hover:border-emerald-200 hover:bg-white'}`}>
+                            <button
+                              type="button"
+                              onClick={() => setTableForm({ ...tableForm, section: sec })}
+                              className="flex-1 text-left"
+                            >
+                              <div className="flex items-center justify-between gap-4">
+                                <span className={`font-black text-sm ${isSelected ? 'text-slate-900' : 'text-slate-600'}`}>{sec}</span>
+                                <span className={`text-[10px] font-black uppercase tracking-widest ${isSelected ? 'text-emerald-600' : 'text-slate-400'}`}>
+                                  {isSelected ? 'Selected' : 'Select'}
+                                </span>
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteSection(sec);
+                              }}
+                              className="ml-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-rose-100 hover:text-rose-600 transition-colors"
+                              aria-label={`Delete section ${sec}`}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {sections.length === 0 && (
+                        <p className="text-xs text-slate-400">No sections available. Add a section to continue.</p>
+                      )}
+                    </div>
                   </div>
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Table Environment</label>
@@ -819,10 +918,10 @@ export default function Dining() {
                     {tables.map(t => (
                       <div key={t.id} className="group p-5 rounded-[24px] bg-slate-50 border border-slate-100 hover:border-emerald-500 hover:bg-white transition-all flex items-center justify-between">
                         <div className="flex items-center gap-4">
-                          <div className="w-12 h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center text-xl border border-slate-100 group-hover:scale-110 transition-transform">🪑</div>
+                          <div className="w-12 h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center text-xl border border-slate-100 group-hover:scale-110 transition-transform">ðŸª‘</div>
                           <div>
                             <p className="font-black text-slate-900">Table {t.number}</p>
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t.capacity} Seater • {t.section}</p>
+                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t.capacity} Seater â€¢ {t.section}</p>
                           </div>
                         </div>
                         <div className="flex gap-2">
@@ -859,6 +958,14 @@ export default function Dining() {
                         <p className="font-bold text-xs">{assignedServer?.name || 'Staff'}</p>
                       </div>
                     </div>
+                    {/* Token Badge in bill panel */}
+                    {currentToken && (
+                      <div className="mt-2 flex items-center justify-center">
+                        <span className="px-3 py-0.5 bg-white/15 border border-white/30 rounded-full text-[10px] font-black uppercase tracking-widest text-white">
+                          TOKEN # {currentToken}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Compact Item List */}
@@ -872,7 +979,7 @@ export default function Dining() {
                       <>
                         {cart.filter(i => i.status === 'new').length > 0 && (
                           <div className="px-1 py-1">
-                            <span className="text-[9px] font-black text-orange-500 uppercase tracking-widest">▸ New Items</span>
+                            <span className="text-[9px] font-black text-orange-500 uppercase tracking-widest">â–¸ New Items</span>
                           </div>
                         )}
                         {cart.filter(i => i.status === 'new').map((item) => (
@@ -908,7 +1015,7 @@ export default function Dining() {
                         ))}
                         {cart.filter(i => i.status === 'placed').length > 0 && (
                           <div className="px-1 py-1 mt-1">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">▸ Placed</span>
+                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">â–¸ Placed</span>
                           </div>
                         )}
                         {cart.filter(i => i.status === 'placed').map((item) => (
@@ -918,12 +1025,12 @@ export default function Dining() {
                               <p className="font-bold text-slate-600 text-[11px] leading-tight truncate">{item.name}</p>
                               {item.discountAmount > 0 ? (
                                 <div className="flex items-center gap-1 flex-wrap">
-                                  <span className="text-[9px] text-slate-400 line-through">{item.quantity} × {formatCurrency(item.price, settings.currency)}</span>
+                                  <span className="text-[9px] text-slate-400 line-through">{item.quantity} Ã— {formatCurrency(item.price, settings.currency)}</span>
                                   <span className="text-[9px] font-black text-emerald-600">{formatCurrency(item.discountedPrice * item.quantity, settings.currency)}</span>
                                   <span className="text-[8px] font-black px-1 py-0.5 rounded-full bg-orange-100 text-orange-600">{item.discountLabel}</span>
                                 </div>
                               ) : (
-                                <p className="text-slate-400 text-[10px]">{item.quantity} × {formatCurrency(item.price, settings.currency)}</p>
+                                <p className="text-slate-400 text-[10px]">{item.quantity} Ã— {formatCurrency(item.price, settings.currency)}</p>
                               )}
                             </div>
                             <p className="font-black text-slate-700 text-[11px]">{formatCurrency(item.discountedPrice * item.quantity, settings.currency)}</p>
@@ -962,13 +1069,14 @@ export default function Dining() {
                       <button onClick={handleSaveAndExit} className="py-3 rounded-xl border-2 border-slate-200 text-slate-600 font-black uppercase tracking-widest text-[9px] hover:bg-slate-50 transition-all flex items-center justify-center gap-1.5">
                         <Check size={12} /> Save Order
                       </button>
-                      <button onClick={() => showReceipt('bill')} className="py-3 rounded-xl bg-slate-900 text-white font-black uppercase tracking-widest text-[9px] hover:bg-black shadow-md transition-all flex items-center justify-center gap-1.5">
+                      <button onClick={() => setIsAcConfirmationModalOpen(true)} className="py-3 rounded-xl bg-slate-900 text-white font-black uppercase tracking-widest text-[9px] hover:bg-black shadow-md transition-all flex items-center justify-center gap-1.5">
                         <FileText size={12} /> Bill
                       </button>
                       <button onClick={handleClearBill} className="col-span-2 py-3 rounded-xl bg-rose-50 text-rose-600 font-black uppercase tracking-widest text-[9px] hover:bg-rose-100 transition-all flex items-center justify-center gap-1.5">
                         <X size={12} /> Clear Bill
                       </button>
                     </div>
+
                   </div>
                 </div>
               </div>
@@ -1046,14 +1154,14 @@ export default function Dining() {
 
             {/* Receipt Content */}
             <div id="receipt-content" className="p-4 space-y-3 bg-white text-slate-900 font-mono text-xs leading-relaxed overflow-y-auto custom-scrollbar flex-1 print:overflow-visible print:max-h-none">
-              {/* BRANDING HEADER — Restaurant name only, no platform logos */}
+              {/* BRANDING HEADER â€” Restaurant name only, no platform logos */}
               <div className="flex flex-col items-center text-center pt-2 pb-1">
                 {/* Custom logo only if explicitly uploaded by the restaurant */}
                 {settings.hotelLogo && (
                   <img src={settings.hotelLogo} alt="Restaurant Logo" className="h-14 w-auto object-contain mb-3" />
                 )}
 
-                {/* Restaurant Name — primary visual anchor */}
+                {/* Restaurant Name â€” primary visual anchor */}
                 <h1 className="text-base font-black uppercase tracking-[0.12em] text-slate-900 leading-tight">
                   {settings.hotelName || 'RESTAURANT'}
                 </h1>
@@ -1077,6 +1185,13 @@ export default function Dining() {
 
                 {/* Divider */}
                 <div className="w-full border-b-2 border-dashed border-slate-200 my-3" />
+
+                {/* TOKEN NUMBER â€” small minimal inline */}
+                {currentToken && (
+                  <p className="text-[9px] font-black uppercase tracking-[0.18em] text-slate-500 mt-0.5">
+                    Token No: <span className="text-slate-800">{currentToken}</span>
+                  </p>
+                )}
 
                 {/* Optional Receipt Header Message */}
                 {receiptMode === 'bill' && settings.receiptHeader && (
@@ -1149,12 +1264,16 @@ export default function Dining() {
                     )}
                   </div>
                 ) : (
+                   /* ── BILL ITEMS ── */
                   <div className="space-y-3">
-                    <div className="grid grid-cols-12 gap-2 text-[9px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100 pb-2">
-                       <span className="col-span-8">Description</span>
-                       <span className="col-span-1 text-center">Qty</span>
+                    {/* Column header */}
+                    <div className="grid grid-cols-12 gap-1 text-[9px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100 pb-2">
+                       <span className="col-span-7">Description</span>
+                       <span className="col-span-2 text-center">Qty</span>
                        <span className="col-span-3 text-right">Amount</span>
                     </div>
+
+                    {/* Item rows — merge duplicates */}
                     {Array.from(cart.reduce((acc, item) => {
                       const existing = acc.get(item.id);
                       if (existing) {
@@ -1163,78 +1282,134 @@ export default function Dining() {
                         acc.set(item.id, { ...item });
                       }
                       return acc;
-                    }, new Map<string, CartItem>()).values()).map((item, idx) => (
-                      <div key={idx} className="space-y-0.5">
-                        <div className="grid grid-cols-12 gap-2 text-[11px] font-bold">
-                          <span className="col-span-8 uppercase text-slate-700">{item.name}</span>
-                          <span className="col-span-1 text-center">{item.quantity}</span>
-                          <span className="col-span-3 text-right">
-                            {item.discountAmount > 0 ? (
-                              <span className="text-slate-400 line-through">{formatCurrency(item.price * item.quantity, settings.currency)}</span>
-                            ) : (
-                              formatCurrency(item.price * item.quantity, settings.currency)
-                            )}
-                          </span>
+                    }, new Map<string, CartItem>()).values()).map((item, idx) => {
+                      const qty = item.quantity;
+                      const linePrice = item.price * qty;
+                      const lineDiscount = item.discountAmount * qty;
+                      const lineDiscounted = item.discountedPrice * qty;
+                      const lineGst = item.gstAmount * qty;
+                      const lineFinal = item.finalAmount * qty;
+                      return (
+                        <div key={idx} className="space-y-0.5 pb-2 border-b border-dotted border-slate-100 last:border-none">
+                          {/* Name + qty + original price */}
+                          <div className="grid grid-cols-12 gap-1">
+                            <span className="col-span-7 text-[11px] font-black uppercase text-slate-800">{item.name}</span>
+                            <span className="col-span-2 text-center text-[10px] font-bold text-slate-500">{qty}</span>
+                            <span className="col-span-3 text-right text-[10px] font-bold text-slate-600">
+                              {item.discountAmount > 0
+                                ? <span className="line-through text-slate-400">{formatCurrency(linePrice, settings.currency)}</span>
+                                : formatCurrency(linePrice, settings.currency)
+                              }
+                            </span>
+                          </div>
+                          {/* Qty × unit price sub-line */}
+                          <div className="grid grid-cols-12 gap-1">
+                            <span className="col-span-7 text-[9px] text-slate-400 pl-1">
+                              {qty} × {formatCurrency(item.price, settings.currency)}
+                            </span>
+                          </div>
+                          {/* Discount line */}
+                          {lineDiscount > 0 && (
+                            <div className="grid grid-cols-12 gap-1">
+                              <span className="col-span-7 text-[9px] text-orange-500 pl-1">
+                                └ Discount ({item.discountLabel})
+                              </span>
+                              <span className="col-span-2"></span>
+                              <span className="col-span-3 text-right text-[9px] text-rose-500 font-bold">
+                                -{formatCurrency(lineDiscount, settings.currency)}
+                              </span>
+                            </div>
+                          )}
+                          {/* GST line — only if gst is configured */}
+                          {item.gstPercent > 0 && (
+                            <div className="grid grid-cols-12 gap-1">
+                              <span className="col-span-7 text-[9px] text-blue-500 pl-1">
+                                └ GST ({item.gstPercent}%)
+                              </span>
+                              <span className="col-span-2"></span>
+                              <span className="col-span-3 text-right text-[9px] text-blue-500 font-bold">
+                                +{formatCurrency(lineGst, settings.currency)}
+                              </span>
+                            </div>
+                          )}
+                          {/* Final line per item */}
+                          <div className="grid grid-cols-12 gap-1">
+                            <span className="col-span-7 text-[9px] font-black text-slate-700 pl-1">└ Final</span>
+                            <span className="col-span-2"></span>
+                            <span className="col-span-3 text-right text-[10px] font-black text-slate-900">
+                              {formatCurrency(lineFinal, settings.currency)}
+                            </span>
+                          </div>
                         </div>
-                        {item.discountAmount > 0 && (
-                          <div className="grid grid-cols-12 gap-2 text-[9px]">
-                            <span className="col-span-8 text-orange-500 pl-1">└ {item.discountLabel}</span>
-                            <span className="col-span-1"></span>
-                            <span className="col-span-3 text-right text-rose-500 font-bold">-{formatCurrency(item.discountAmount * item.quantity, settings.currency)}</span>
-                          </div>
-                        )}
-                        {item.discountAmount > 0 && (
-                          <div className="grid grid-cols-12 gap-2 text-[9px]">
-                            <span className="col-span-8 text-emerald-600 font-black pl-1">Net</span>
-                            <span className="col-span-1"></span>
-                            <span className="col-span-3 text-right text-emerald-600 font-black">{formatCurrency(item.discountedPrice * item.quantity, settings.currency)}</span>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
 
-              {receiptMode === 'bill' && (
-                <div className="pt-4 border-t border-dashed border-slate-300 space-y-1.5">
-                  {/* Item Discounts — only show if any discounts applied */}
-                  {totals.totalItemDiscounts > 0 && (
-                    <div className="flex justify-between items-center text-xs text-rose-500 font-bold">
-                      <span className="uppercase tracking-widest">Item Discounts</span>
-                      <span>-{formatCurrency(totals.totalItemDiscounts, settings.currency)}</span>
-                    </div>
-                  )}
+              {receiptMode === 'bill' && (() => {
+                // Read live rates from settings — user can edit in Settings → Taxes
+                const cgstRate = settings.taxes.find(t => t.label === 'CGST')?.rate ?? 2.5;
+                const sgstRate = settings.taxes.find(t => t.label === 'SGST')?.rate ?? 2.5;
+                return (
+                  <div className="pt-3 border-t border-dashed border-slate-300 space-y-1.5 mt-3">
 
-                  {/* Subtotal (after item discounts) */}
-                  <div className="flex justify-between items-center text-xs text-slate-500 font-bold">
-                    <span className="uppercase tracking-widest">Subtotal{totals.totalItemDiscounts > 0 ? ' (After Discounts)' : ''}</span>
-                    <span>{formatCurrency(totals.subtotal, settings.currency)}</span>
+                    {/* Subtotal before discount */}
+                    {totals.totalItemDiscounts > 0 && (
+                      <div className="flex justify-between items-center text-[10px] text-slate-400 font-bold">
+                        <span className="uppercase tracking-widest">Subtotal Before Discount</span>
+                        <span>{formatCurrency(totals.originalSubtotal, settings.currency)}</span>
+                      </div>
+                    )}
+
+                    {/* Item Discounts */}
+                    {totals.totalItemDiscounts > 0 && (
+                      <div className="flex justify-between items-center text-[10px] text-rose-500 font-bold">
+                        <span className="uppercase tracking-widest">Item Discounts</span>
+                        <span>-{formatCurrency(totals.totalItemDiscounts, settings.currency)}</span>
+                      </div>
+                    )}
+
+                    {/* Taxable Amount (after discounts) */}
+                    <div className="flex justify-between items-center text-[10px] text-slate-500 font-bold">
+                      <span className="uppercase tracking-widest">Subtotal Before Tax</span>
+                      <span>{formatCurrency(totals.taxableAmount, settings.currency)}</span>
+                    </div>
+
+                    {/* CGST — label uses live settings rate */}
+                    {totals.totalCgst > 0 && (
+                      <div className="flex justify-between items-center text-[10px] text-slate-500 font-bold">
+                        <span className="uppercase tracking-widest">CGST ({cgstRate}%)</span>
+                        <span>+{formatCurrency(totals.totalCgst, settings.currency)}</span>
+                      </div>
+                    )}
+
+                    {/* SGST — label uses live settings rate */}
+                    {totals.totalSgst > 0 && (
+                      <div className="flex justify-between items-center text-[10px] text-slate-500 font-bold">
+                        <span className="uppercase tracking-widest">SGST ({sgstRate}%)</span>
+                        <span>+{formatCurrency(totals.totalSgst, settings.currency)}</span>
+                      </div>
+                    )}
+
+                    {/* AC Ambience Charge */}
+                    {totals.isAcTable && (
+                      <div className="flex justify-between items-center text-[10px] text-blue-600 font-black">
+                        <span className="uppercase tracking-widest flex items-center gap-1"><Snowflake size={10} /> AC Ambience Charge</span>
+                        <span>+{formatCurrency(totals.acCharge, settings.currency)}</span>
+                      </div>
+                    )}
+
+                    {/* Grand Total */}
+                    <div className="flex justify-between items-center pt-3 border-t border-dashed border-slate-200 mt-2">
+                      <span className="text-sm font-black uppercase tracking-tighter bg-slate-900 text-white px-2 py-1 rounded">Grand Total</span>
+                      <span className="text-2xl font-black text-slate-900">{formatCurrency(totals.grandTotal, settings.currency)}</span>
+                    </div>
                   </div>
+                );
+              })()}
 
-                  {/* AC Ambience Charge — only for AC tables */}
-                  {totals.isAcTable && (
-                    <div className="flex justify-between items-center text-xs text-blue-600 font-black">
-                      <span className="uppercase tracking-widest flex items-center gap-1"><Snowflake size={10} /> AC Ambience Charge</span>
-                      <span>{formatCurrency(totals.acCharge, settings.currency)}</span>
-                    </div>
-                  )}
 
-                  {/* Tax lines */}
-                  {totals.taxItems.map((tax, idx) => (
-                    <div key={idx} className="flex justify-between items-center text-[10px] text-slate-400 font-bold">
-                      <span className="uppercase tracking-widest">{tax.label} ({tax.rate}%)</span>
-                      <span>{formatCurrency(tax.amount, settings.currency)}</span>
-                    </div>
-                  ))}
-
-                  {/* Grand Total */}
-                  <div className="flex justify-between items-center pt-3 border-t border-dashed border-slate-200 mt-2">
-                    <span className="text-sm font-black uppercase tracking-tighter bg-slate-900 text-white px-2 py-1 rounded">Grand Total</span>
-                    <span className="text-2xl font-black text-slate-900">{formatCurrency(totals.grandTotal, settings.currency)}</span>
-                  </div>
-                </div>
-              )}
 
               {/* FOOTER */}
               <div className="pt-4 text-center space-y-2">
@@ -1256,27 +1431,224 @@ export default function Dining() {
               </div>
             </div>
 
-            {/* Print Trigger Button (Hidden in Print) */}
-            <div className="p-6 bg-slate-50 border-t border-slate-100 flex gap-3 print:hidden">
-              <button 
-                onClick={() => setIsReceiptModalOpen(false)}
-                className="flex-[1] py-3 rounded-2xl border-2 border-slate-200 text-slate-400 font-black uppercase tracking-widest text-[9px] hover:bg-white transition-all"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={() => {
-                  window.print();
-                  if (receiptMode === 'bill') {
-                    handleFinalizeSession();
-                  }
-                  setIsReceiptModalOpen(false);
-                }}
-                className="flex-[2] py-3 rounded-2xl bg-emerald-600 text-white font-black uppercase tracking-widest text-[9px] hover:bg-emerald-700 shadow-xl transition-all flex items-center justify-center gap-2"
-              >
-                <Printer size={14} /> {receiptMode === 'bill' ? 'Print & Finalize' : 'Print KOT'}
-              </button>
+            {/* Print Trigger / Payment Footer (Hidden in Print) */}
+            <div className="print:hidden">
+              {receiptMode === 'kot' ? (
+                /* KOT mode — unchanged original behaviour */
+                <div className="p-6 bg-slate-50 border-t border-slate-100 flex gap-3">
+                  <button
+                    onClick={() => setIsReceiptModalOpen(false)}
+                    className="flex-[1] py-3 rounded-2xl border-2 border-slate-200 text-slate-400 font-black uppercase tracking-widest text-[9px] hover:bg-white transition-all"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => { window.print(); setIsReceiptModalOpen(false); }}
+                    className="flex-[2] py-3 rounded-2xl bg-emerald-600 text-white font-black uppercase tracking-widest text-[9px] hover:bg-emerald-700 shadow-xl transition-all flex items-center justify-center gap-2"
+                  >
+                    <Printer size={14} /> Print KOT
+                  </button>
+                </div>
+              ) : (
+                /* BILL mode — payment workflow */
+                <div className="bg-slate-50 border-t border-slate-100">
+
+                  {/* ── PAYMENT METHOD SELECTOR ── */}
+                  <div className="px-5 pt-4 pb-2">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Payment Method</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {/* CASH */}
+                      <button
+                        onClick={() => {
+                          setSelectedPaymentMethod('Cash');
+                          setPaymentCompleted(true);
+                          setCardPaid(false);
+                          setUpiPaid(false);
+                        }}
+                        className={`flex flex-col items-center gap-1.5 py-3 rounded-2xl border-2 transition-all ${selectedPaymentMethod === 'Cash' ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:border-emerald-200'}`}
+                      >
+                        <div className={`p-2 rounded-xl ${selectedPaymentMethod === 'Cash' ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                          <Banknote size={16} />
+                        </div>
+                        <span className="text-[9px] font-black uppercase tracking-widest text-slate-700">Cash</span>
+                      </button>
+
+                      {/* CARD */}
+                      <button
+                        onClick={() => {
+                          setSelectedPaymentMethod('Card');
+                          setPaymentCompleted(false);
+                          setCardPaid(false);
+                          setUpiPaid(false);
+                        }}
+                        className={`flex flex-col items-center gap-1.5 py-3 rounded-2xl border-2 transition-all ${selectedPaymentMethod === 'Card' ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white hover:border-blue-200'}`}
+                      >
+                        <div className={`p-2 rounded-xl ${selectedPaymentMethod === 'Card' ? 'bg-blue-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                          <CreditCard size={16} />
+                        </div>
+                        <span className="text-[9px] font-black uppercase tracking-widest text-slate-700">Card</span>
+                      </button>
+
+                      {/* UPI */}
+                      <button
+                        onClick={() => {
+                          setSelectedPaymentMethod('UPI');
+                          setPaymentCompleted(false);
+                          setCardPaid(false);
+                          setUpiPaid(false);
+                        }}
+                        className={`flex flex-col items-center gap-1.5 py-3 rounded-2xl border-2 transition-all ${selectedPaymentMethod === 'UPI' ? 'border-violet-500 bg-violet-50' : 'border-slate-200 bg-white hover:border-violet-200'}`}
+                      >
+                        <div className={`p-2 rounded-xl ${selectedPaymentMethod === 'UPI' ? 'bg-violet-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                          <Smartphone size={16} />
+                        </div>
+                        <span className="text-[9px] font-black uppercase tracking-widest text-slate-700">UPI</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* ── CASH: ready banner ── */}
+                  {selectedPaymentMethod === 'Cash' && (
+                    <div className="mx-5 mb-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center gap-2">
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                      <p className="text-[10px] font-black text-emerald-700">
+                        Collect {formatCurrency(totals.grandTotal, settings.currency)} — ready to print
+                      </p>
+                    </div>
+                  )}
+
+                  {/* ── CARD: details form ── */}
+                  {selectedPaymentMethod === 'Card' && !cardPaid && (
+                    <div className="mx-5 mb-3 space-y-2">
+                      <input
+                        type="text"
+                        placeholder="Card Holder Name"
+                        value={cardHolderName}
+                        onChange={e => setCardHolderName(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px] font-bold focus:ring-2 focus:ring-blue-400 focus:border-blue-400 transition-all"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          maxLength={4}
+                          placeholder="Last 4 Digits"
+                          value={cardLastFour}
+                          onChange={e => setCardLastFour(e.target.value.replace(/\D/g, ''))}
+                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px] font-black tracking-[0.25em] focus:ring-2 focus:ring-blue-400 focus:border-blue-400 transition-all"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Transaction ID"
+                          value={transactionId}
+                          onChange={e => setTransactionId(e.target.value)}
+                          className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px] font-bold focus:ring-2 focus:ring-blue-400 focus:border-blue-400 transition-all"
+                        />
+                      </div>
+                      <button
+                        disabled={isProcessingPayment || !cardHolderName.trim() || cardLastFour.length !== 4 || !transactionId.trim()}
+                        onClick={() => {
+                          setIsProcessingPayment(true);
+                          setTimeout(() => {
+                            setCardPaid(true);
+                            setPaymentCompleted(true);
+                            setIsProcessingPayment(false);
+                          }, 1500);
+                        }}
+                        className="w-full py-2.5 bg-blue-600 text-white font-black uppercase tracking-widest text-[9px] rounded-xl hover:bg-blue-700 transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                      >
+                        {isProcessingPayment ? (
+                          <span className="animate-pulse">Processing…</span>
+                        ) : (
+                          <><CreditCard size={12} /> Process Card Payment</>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                  {selectedPaymentMethod === 'Card' && cardPaid && (
+                    <div className="mx-5 mb-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center gap-2">
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                      <div>
+                        <p className="text-[10px] font-black text-emerald-700">Card Payment Confirmed</p>
+                        {transactionId && <p className="text-[9px] text-emerald-600 font-mono">{transactionId}</p>}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ── UPI: QR + auto-detect ── */}
+                  {selectedPaymentMethod === 'UPI' && !upiPaid && (
+                    <div className="mx-5 mb-3 bg-violet-50 border border-violet-200 rounded-xl p-3 flex flex-col items-center gap-2">
+                      {/* Minimal QR placeholder */}
+                      <div className="w-24 h-24 bg-white border-2 border-violet-300 rounded-xl flex items-center justify-center">
+                        <div className="grid grid-cols-3 gap-0.5 opacity-70">
+                          {[...Array(9)].map((_, i) => (
+                            <div key={i} className={`rounded-sm bg-violet-800 ${i === 4 ? 'w-3 h-3' : 'w-2 h-2'}`} />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-[10px] font-black text-violet-800">upi@pasee</p>
+                      <p className="text-sm font-black text-violet-900">{formatCurrency(totals.grandTotal, settings.currency)}</p>
+                      <div className="flex items-center gap-1.5 text-violet-600">
+                        <span className="w-2 h-2 rounded-full bg-violet-500 animate-pulse" />
+                        <span className="text-[9px] font-bold">Awaiting payment…</span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          const txn = `UPI${Math.random().toString(36).slice(2,10).toUpperCase()}`;
+                          setTransactionId(txn);
+                          setTimeout(() => {
+                            setUpiPaid(true);
+                            setPaymentCompleted(true);
+                          }, 3000);
+                        }}
+                        className="text-[8px] font-bold text-violet-400 underline"
+                      >
+                        Simulate payment received
+                      </button>
+                    </div>
+                  )}
+                  {selectedPaymentMethod === 'UPI' && upiPaid && (
+                    <div className="mx-5 mb-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center gap-2">
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                      <div>
+                        <p className="text-[10px] font-black text-emerald-700">UPI Payment Successful!</p>
+                        {transactionId && <p className="text-[9px] text-emerald-600 font-mono">{transactionId}</p>}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ── ACTION BUTTONS ── */}
+                  <div className="p-4 pt-2 flex gap-3">
+                    <button
+                      onClick={() => {
+                        setIsReceiptModalOpen(false);
+                        setSelectedPaymentMethod(null);
+                        setPaymentCompleted(false);
+                        setCardPaid(false);
+                        setUpiPaid(false);
+                        setTransactionId('');
+                        setCardHolderName('');
+                        setCardLastFour('');
+                      }}
+                      className="flex-[1] py-3 rounded-2xl border-2 border-slate-200 text-slate-400 font-black uppercase tracking-widest text-[9px] hover:bg-white transition-all"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      disabled={!selectedPaymentMethod || !paymentCompleted}
+                      onClick={() => {
+                        window.print();
+                        handleFinalizeSession();
+                        setIsReceiptModalOpen(false);
+                      }}
+                      className="flex-[2] py-3 rounded-2xl bg-emerald-600 text-white font-black uppercase tracking-widest text-[9px] hover:bg-emerald-700 shadow-xl transition-all flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Printer size={14} /> Print Bill
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
+
           </div>
         </div>
       )}
@@ -1331,8 +1703,8 @@ export default function Dining() {
                         <div>
                           <p className="font-black text-slate-900">{discount.name}</p>
                           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                            {discount.type === 'percentage' ? `${discount.value}% OFF` : `₹${discount.value} OFF`}
-                            {discount.minOrder > 0 && ` · Min ₹${discount.minOrder}`}
+                            {discount.type === 'percentage' ? `${discount.value}% OFF` : `â‚¹${discount.value} OFF`}
+                            {discount.minOrder > 0 && ` Â· Min â‚¹${discount.minOrder}`}
                           </p>
                         </div>
                       </div>
@@ -1360,107 +1732,6 @@ export default function Dining() {
             </div>
           </div>
         )}
-
-      {/* BRAND MODAL */}
-      {isBrandModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl animate-in fade-in zoom-in-95 duration-200">
-            {/* Modal Header */}
-            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="font-black text-slate-900 text-lg tracking-tight">Restaurant Branding</h3>
-                <p className="text-xs text-slate-400 font-medium mt-0.5">Updates Dining header, KOT &amp; all Tax Invoices</p>
-              </div>
-              <button onClick={() => setIsBrandModalOpen(false)} className="p-2 hover:bg-slate-100 rounded-xl transition-colors text-slate-400">
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Form Fields */}
-            <div className="p-6 space-y-4">
-              {/* Restaurant Name */}
-              <div>
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Restaurant Name <span className="text-rose-500">*</span></label>
-                <input 
-                  type="text"
-                  autoFocus
-                  maxLength={60}
-                  placeholder="e.g. Arabian Grill"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900 font-bold text-slate-900 placeholder:font-normal"
-                  value={tempBrandName}
-                  onChange={e => setTempBrandName(e.target.value.slice(0, 60))}
-                  onKeyDown={e => { if (e.key === 'Enter') handleSaveBrandName(); }}
-                />
-                <p className="text-[10px] text-slate-400 mt-1 text-right">{tempBrandName.length}/60</p>
-              </div>
-
-              {/* Address */}
-              <div>
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Address</label>
-                <textarea 
-                  rows={2}
-                  placeholder="123 Hotel Street, City - 600001"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900 text-sm text-slate-900 placeholder:text-slate-400 resize-none"
-                  value={tempBrandAddress}
-                  onChange={e => setTempBrandAddress(e.target.value)}
-                />
-              </div>
-
-              {/* Phone + GST */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Phone Number</label>
-                  <input 
-                    type="text"
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900 text-sm text-slate-900 placeholder:text-slate-400"
-                    value={tempBrandPhone}
-                    onChange={e => setTempBrandPhone(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">GSTIN</label>
-                  <input 
-                    type="text"
-                    placeholder="33AAAAA0000A1Z5"
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900 text-sm uppercase text-slate-900 placeholder:normal-case placeholder:text-slate-400"
-                    value={tempBrandGst}
-                    onChange={e => setTempBrandGst(e.target.value.toUpperCase())}
-                  />
-                </div>
-              </div>
-
-              {/* Live Preview pill */}
-              {tempBrandName.trim() && (
-                <div className="bg-emerald-50 border border-emerald-100 rounded-xl px-4 py-3 flex items-center gap-3">
-                  <span className="text-emerald-500 text-lg">✓</span>
-                  <div>
-                    <p className="text-xs font-black text-emerald-800 uppercase tracking-widest">{tempBrandName.trim()}</p>
-                    <p className="text-[10px] text-emerald-600 mt-0.5">Will appear on all receipts &amp; KOT prints</p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer Buttons */}
-            <div className="px-6 py-4 bg-slate-50 rounded-b-3xl border-t border-slate-100 flex justify-end gap-3">
-              <button 
-                onClick={() => setIsBrandModalOpen(false)}
-                className="px-4 py-2.5 text-sm font-bold text-slate-500 hover:text-slate-700 transition-colors"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={handleSaveBrandName}
-                disabled={!tempBrandName.trim()}
-                className="px-6 py-2.5 bg-slate-900 text-white text-sm font-bold rounded-xl hover:bg-black disabled:opacity-40 transition-colors shadow-sm"
-              >
-                Save Branding
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* SECTION MODAL */}
       {showSectionModal && (
@@ -1501,6 +1772,46 @@ export default function Dining() {
               >
                 Add Section
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AC CONFIRMATION MODAL */}
+      {isAcConfirmationModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="font-black text-slate-900 text-lg tracking-tight">AC Room Confirmation</h3>
+                <p className="text-xs text-slate-400 font-medium mt-0.5">Confirm dining environment for billing</p>
+              </div>
+              <button onClick={() => setIsAcConfirmationModalOpen(false)} className="p-2 hover:bg-slate-100 rounded-xl transition-colors text-slate-400">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <p className="text-sm text-slate-600 font-medium">
+                Is the customer dining in an AC room? This will add â‚¹100 to the bill if yes.
+              </p>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  onClick={() => handleAcConfirmation(true)}
+                  className="py-4 px-4 bg-emerald-50 border-2 border-emerald-200 text-emerald-700 font-black uppercase tracking-widest text-xs rounded-2xl hover:bg-emerald-100 hover:border-emerald-300 transition-all flex items-center justify-center gap-2"
+                >
+                  <Snowflake size={12} />
+                  Yes- AC Room
+                </button>
+                <button
+                  onClick={() => handleAcConfirmation(false)}
+                  className="py-4 px-4 bg-slate-50 border-2 border-slate-200 text-slate-600 font-black uppercase tracking-widest text-xs rounded-2xl hover:bg-slate-100 hover:border-slate-300 transition-all flex items-center justify-center gap-2"
+                >
+                  <Fan size={12} />
+                  No- Non-AC
+                </button>
+              </div>
             </div>
           </div>
         </div>
